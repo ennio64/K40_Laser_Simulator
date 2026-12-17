@@ -41,6 +41,7 @@ const DEFAULT_FW_SETTINGS: FirmwareSettings = {
   sdSerialLogEnabled: true,
   sdTestMatJobEnabled: true,
   forceHomingDebugEnabled: false,
+  cabinLightRelay: 0,
 };
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -82,9 +83,10 @@ export function App() {
       5
     )
   );
-  const [firmwareSettings, setFirmwareSettings] = useState<FirmwareSettings>(() =>
-    loadJson(STORAGE_KEYS.fwSettings, DEFAULT_FW_SETTINGS)
-  );
+  const [firmwareSettings, setFirmwareSettings] = useState<FirmwareSettings>(() => ({
+    ...DEFAULT_FW_SETTINGS,
+    ...loadJson(STORAGE_KEYS.fwSettings, DEFAULT_FW_SETTINGS),
+  }));
 
   useEffect(() => {
     return grblEngine.subscribe(() => {
@@ -127,12 +129,25 @@ export function App() {
     if (options?.main2 !== undefined) {
       setMain2Active(options.main2);
     }
+    if (screen !== 'bridge' && grblEngine.getSnapshot().wifi.bridgeActive) {
+      grblEngine.exitBridgeMode('Screen Navigation');
+    }
     if (screen === 'main') {
       setScreenStack(['main']);
+    } else if (screen === 'bridge') {
+      const snap = grblEngine.getSnapshot();
+      if (snap.tftBoard === 'mks' && snap.wifi.detectionComplete && snap.wifi.modulePresent) {
+        grblEngine.enterBridgeMode();
+        setScreenStack(['main', 'bridge']);
+      } else {
+        setScreenStack(['main', 'settings', 'wifiModule']);
+      }
     } else if (screen === 'materialParameters' || screen === 'materialDefaults') {
       setScreenStack(['main', 'materialTest', screen]);
     } else if (screen === 'lensSetup' || screen === 'thickness') {
       setScreenStack(['main', 'focus', screen]);
+    } else if (screen === 'cabinLight' || screen === 'wifiModule') {
+      setScreenStack(['main', 'settings', screen]);
     } else if (screen === 'debugTools') {
       setScreenStack(['main', 'settings', 'advancedSetup']);
     } else if (screen === 'jogDirections' || screen === 'xyzDiagnostics') {
@@ -141,6 +156,23 @@ export function App() {
       setScreenStack(['main', screen]);
     }
     setNavigationSignal((n) => n + 1);
+  };
+
+  const handlePopScreen = () => {
+    setScreenStack((prev) => {
+      const top = prev[prev.length - 1];
+      if (top === 'bridge' && grblEngine.getSnapshot().wifi.bridgeActive) {
+        grblEngine.exitBridgeMode('Pop Screen');
+      }
+      return prev.length > 1 ? prev.slice(0, -1) : prev;
+    });
+  };
+
+  const handleResetToMain = () => {
+    if (grblEngine.getSnapshot().wifi.bridgeActive) {
+      grblEngine.exitBridgeMode('Reset to Main');
+    }
+    setScreenStack(['main']);
   };
 
   const currentScreen = screenStack[screenStack.length - 1] ?? 'main';
@@ -227,29 +259,26 @@ export function App() {
               onUpdateMaterialDefaults={updateMaterialDefaults}
               screenStack={screenStack}
               onPushScreen={(s) => setScreenStack((prev) => [...prev, s])}
-              onPopScreen={() =>
-                setScreenStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev))
-              }
-              onResetToMain={() => setScreenStack(['main'])}
+              onPopScreen={handlePopScreen}
+              onResetToMain={handleResetToMain}
               main2Active={main2Active}
               onMain2Change={setMain2Active}
               navigationSignal={navigationSignal}
             />
             <p className="mt-3 text-center text-xs text-slate-400 max-w-xl">
               Tip: Tap the <span className="text-cyan-300 font-medium">K40 Logo</span> box on the screen to toggle between{' '}
-              <span className="text-slate-200">MAIN 1</span> (Home, Jog, Origin, Light, Focus, Test Laser) and{' '}
+              <span className="text-slate-200">MAIN 1</span> (Home, Jog, Origin, Bridge / Light, Focus, Test Laser) and{' '}
               <span className="text-slate-200">MAIN 2</span> (Light, Air/Exhaust, Job, Material Test, Hold, Lock/Unlock).
             </p>
             <p className="mt-1.5 text-center text-xs text-slate-400 max-w-xl">
-              Firmware available for <span className="text-slate-200 font-medium">BIQU TFT35 v1.2</span> &amp;{' '}
-              <span className="text-slate-200 font-medium">MKS TFT35 v1.0</span> · Download:{' '}
+              Firmware sources (BIQU TFT35 v1.2 · MKS TFT35 v1.0):{' '}
               <a
-                href="https://github.com/ennio64/K40_Laser_Simulator"
+                href="https://github.com/ennio64/K40_Laser_Simulator/releases"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
+                className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2 font-medium"
               >
-                github.com/ennio64/K40_Laser_Simulator
+                github.com/ennio64/K40_Laser_Simulator/releases
               </a>
             </p>
           </div>
@@ -280,10 +309,8 @@ export function App() {
               onUpdateMaterialDefaults={updateMaterialDefaults}
               screenStack={screenStack}
               onPushScreen={(s) => setScreenStack((prev) => [...prev, s])}
-              onPopScreen={() =>
-                setScreenStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev))
-              }
-              onResetToMain={() => setScreenStack(['main'])}
+              onPopScreen={handlePopScreen}
+              onResetToMain={handleResetToMain}
               main2Active={main2Active}
               onMain2Change={setMain2Active}
               navigationSignal={navigationSignal}
@@ -331,15 +358,14 @@ export function App() {
         <span>K40 Laser Controller Simulator</span>
         <span className="mx-2 text-slate-700" aria-hidden="true">·</span>
         <span>
-          Firmware for <strong className="text-slate-300 font-medium">BIQU TFT35 v1.2</strong> &amp;{' '}
-          <strong className="text-slate-300 font-medium">MKS TFT35 v1.0</strong>:{' '}
+          Firmware (BIQU TFT35 v1.2 &amp; MKS TFT35 v1.0):{' '}
           <a
-            href="https://github.com/ennio64/K40_Laser_Simulator"
+            href="https://github.com/ennio64/K40_Laser_Simulator/releases"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
+            className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2 font-medium"
           >
-            github.com/ennio64/K40_Laser_Simulator
+            GitHub Releases
           </a>
         </span>
         <span className="mx-2 text-slate-700" aria-hidden="true">·</span>

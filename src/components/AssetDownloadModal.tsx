@@ -7,19 +7,36 @@ interface AssetDownloadModalProps {
 }
 
 const ASSET_LIST = [
-  { name: '02_B_ExitDis.bmp', desc: 'Exit Button (Disabled with Left Arrow)' },
-  { name: '09_B_StartJobDis.bmp', desc: 'Start Job Button (Disabled)' },
-  { name: '09_B_EngraveDis.bmp', desc: 'Engrave Button (Disabled)' },
-  { name: '09_B_CutDis.bmp', desc: 'Cut Button (Disabled)' },
-  { name: '02_B_Exit.bmp', desc: 'Exit Button (Active)' },
-  { name: '09_B_StartJob.bmp', desc: 'Start Job Button (Active)' },
-  { name: '09_B_Engrave.bmp', desc: 'Engrave Button (Active)' },
-  { name: '09_B_Cut.bmp', desc: 'Cut Button (Active)' },
-  { name: '00_I_LogoGrblHAL.bmp', desc: 'Official grblHAL Controller Logo' },
-  { name: '00_I_LogoFluidNC.bmp', desc: 'Official FluidNC Controller Logo' },
+  { name: '00_B_ExitDis.bmp', desc: 'Exit Button (Disabled 130x38)' },
+  { name: '00_B_ExitBlue.bmp', desc: 'Exit Button (Active 130x38)' },
+  { name: '00_B_ExitYellow.bmp', desc: 'Exit Button (Pressed 130x38)' },
+  { name: '00_B_Back.bmp', desc: 'Back Button (Active 130x38)' },
+  { name: '00_B_Back_Yellow.bmp', desc: 'Back Button (Pressed 130x38)' },
+  { name: '09_B_StartJobDis.bmp', desc: 'Material Test Start Job (Disabled 115x34)' },
+  { name: '09_B_EngraveDis.bmp', desc: 'Material Test Engrave (Disabled 115x34)' },
+  { name: '09_B_CutDis.bmp', desc: 'Material Test Cut (Disabled 115x34)' },
+  { name: '09_B_StartJob.bmp', desc: 'Material Test Start Job (Active 115x34)' },
+  { name: '09_B_Engrave.bmp', desc: 'Material Test Engrave (Active 115x34)' },
+  { name: '09_B_Cut.bmp', desc: 'Material Test Cut (Active 115x34)' },
+  { name: '09_B_Frame.bmp', desc: 'Material Test Frame (Active 115x34)' },
+  { name: '09_B_Framing.bmp', desc: 'Material Test Framing Active (115x34)' },
+  { name: '00_I_grblHAL_Logo.bmp', desc: 'Official grblHAL Controller Logo (140x72)' },
+  { name: '00_I_FluidNC_Logo.bmp', desc: 'Official FluidNC Controller Logo (140x72)' },
   { name: 'K40Logo.bmp', desc: 'K40 Laser Boot Splash Screen (480x320)' },
   { name: '10_B_PreviewStartDis.bmp', desc: 'Job Preview Start (Disabled)' },
   { name: '10_B_PreviewBackDis.bmp', desc: 'Job Preview Back (Disabled)' },
+  { name: '10_P_Browser.bmp', desc: 'Job SD Browser Panel (480x244)' },
+  { name: '10_P_Preview.bmp', desc: 'Job G-Code Preview Panel (480x244)' },
+  { name: '10_P_JobMonitor.bmp', desc: 'Job Monitor Panel (480x244)' },
+  { name: '00_B_Bridge.bmp', desc: 'MKS MAIN 1 WiFi Bridge Button' },
+  { name: '11_B_EStop.bmp', desc: 'WiFi Bridge E-STOP Button (144x144)' },
+  { name: '11_P_FeedPowerBox.bmp', desc: 'WiFi Bridge Laser % & Feed Telemetry Box' },
+  { name: '11_T_Title.bmp', desc: 'WiFi Bridge Scene Title' },
+  { name: '11_B_BridgeUnlock.bmp', desc: 'WiFi Bridge Unlock Button ($X)' },
+  { name: '11_B_BridgeAlarm.bmp', desc: 'WiFi Bridge Alarm Blink Frame 1' },
+  { name: '11_B_BridgeAlarmYellow.bmp', desc: 'WiFi Bridge Alarm Blink Frame 2' },
+  { name: '11_B_BridgeHold.bmp', desc: 'WiFi Bridge Feed Hold (!)' },
+  { name: '11_B_BridgeCycleStart.bmp', desc: 'WiFi Bridge Cycle Start (~)' },
 ];
 
 export const AssetDownloadModal: React.FC<AssetDownloadModalProps> = ({ isOpen, onClose }) => {
@@ -41,7 +58,7 @@ export const AssetDownloadModal: React.FC<AssetDownloadModalProps> = ({ isOpen, 
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch {
-      window.open(`/bmp/${filename}`, '_blank');
+      // Ignore network download error
     } finally {
       setDownloading(null);
     }

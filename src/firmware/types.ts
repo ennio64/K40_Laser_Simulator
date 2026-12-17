@@ -24,15 +24,38 @@ export type ScreenId =
   | 'materialDefaults'
   | 'keypad'
   | 'job'
+  | 'bridge'
   | 'settings'
   | 'communication'
   | 'info'
   | 'memoryInfo'
+  | 'cabinLight'
+  | 'wifiModule'
   | 'advancedSetup'
   | 'jogDirections'
   | 'xyzDiagnostics'
   | 'debugTools'
   | 'touchCalibration';
+
+export type TftBoardType = 'mks' | 'biqu';
+
+export type WifiModuleHardware = 'esp-link' | 'unknown' | 'none';
+
+export interface WifiBridgeState {
+  hardware: WifiModuleHardware;
+  detectionComplete: boolean;
+  modulePresent: boolean;
+  firmwareUnknown: boolean;
+  bridgeActive: boolean;
+  staSsid: string;
+  staIp: string;
+  apSsid: string;
+  apIp: string;
+  rxPackets: number;
+  txPackets: number;
+  discardedPackets: number;
+  lastPacketSummary: string | null;
+}
 
 export interface Vec3 {
   x: number;
@@ -83,6 +106,7 @@ export interface FirmwareSettings {
   sdSerialLogEnabled: boolean;
   sdTestMatJobEnabled: boolean;
   forceHomingDebugEnabled: boolean;
+  cabinLightRelay: 0 | 1 | 2 | 3;
 }
 
 export interface FocusProfile {
@@ -179,6 +203,8 @@ export interface ControllerSnapshot {
   feedRate: number;
   axisSettings: AxisSettings;
   controllerFlavor: ControllerFlavor;
+  tftBoard: TftBoardType;
+  wifi: WifiBridgeState;
   bootCache: BootParamCache;
   lastStatusReport: string;
   lastStatusAt: number;

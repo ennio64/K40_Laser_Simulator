@@ -5,8 +5,11 @@ import {
   ControllerSnapshot,
   LaserTraceSegment,
   MachineState,
+  TftBoardType,
   UartLogEntry,
   Vec3,
+  WifiBridgeState,
+  WifiModuleHardware,
 } from './types';
 
 interface MotionTask {
@@ -62,6 +65,22 @@ export class GrblEngine {
   private speedMultiplier = 1;
 
   private controllerFlavor: ControllerFlavor = 'grblHAL';
+  private tftBoard: TftBoardType = 'mks';
+  private wifiState: WifiBridgeState = {
+    hardware: 'esp-link',
+    detectionComplete: false,
+    modulePresent: false,
+    firmwareUnknown: false,
+    bridgeActive: false,
+    staSsid: 'WAITING...',
+    staIp: 'WAITING...',
+    apSsid: 'ESP_2DC1D3',
+    apIp: '192.168.4.1',
+    rxPackets: 0,
+    txPackets: 0,
+    discardedPackets: 0,
+    lastPacketSummary: null,
+  };
 
   private axisSettings: AxisSettings = {
     maxFeedX: 3000,
@@ -201,6 +220,8 @@ export class GrblEngine {
       feedRate: this.activeFeed,
       axisSettings: { ...this.axisSettings },
       controllerFlavor: this.controllerFlavor,
+      tftBoard: this.tftBoard,
+      wifi: { ...this.wifiState },
       bootCache: { ...this.bootCache },
       lastStatusReport: this.lastStatusReport,
       lastStatusAt: this.lastStatusAt,
@@ -215,6 +236,86 @@ export class GrblEngine {
       window.clearTimeout(id);
     }
     this.bootTimers = [];
+  }
+
+  private runWifiBootProbe(reason: string): void {
+    if (this.tftBoard !== 'mks') {
+      this.wifiState = {
+        ...this.wifiState,
+        detectionComplete: true,
+        modulePresent: false,
+        firmwareUnknown: false,
+        bridgeActive: false,
+        staSsid: 'UNAVAILABLE',
+        staIp: 'UNAVAILABLE',
+      };
+      return;
+    }
+
+    this.wifiState = {
+      ...this.wifiState,
+      detectionComplete: false,
+      modulePresent: false,
+      firmwareUnknown: false,
+      bridgeActive: false,
+      staSsid: 'WAITING...',
+      staIp: 'WAITING...',
+    };
+
+    const hw = this.wifiState.hardware;
+    this.pushLog(
+      'SYS',
+      `MKS USART1 WiFi_BootDetectStart (${reason}): probing ESP8266 @ 115200 baud...`
+    );
+
+    this.bootTimers.push(
+      window.setTimeout(() => {
+        if (this.tftBoard !== 'mks') return;
+        if (hw === 'esp-link') {
+          this.wifiState = {
+            ...this.wifiState,
+            detectionComplete: true,
+            modulePresent: true,
+            firmwareUnknown: false,
+            staSsid: 'K40_Workshop',
+            staIp: '192.168.1.142',
+          };
+          this.pushLog(
+            'SYS',
+            'USART1 RX: esp-link v2.2.3 · Wifi init, mode=AP+STA · STA 192.168.1.142 · MAIN1 BRIDGE enabled'
+          );
+        } else if (hw === 'unknown') {
+          this.wifiState = {
+            ...this.wifiState,
+            detectionComplete: true,
+            modulePresent: false,
+            firmwareUnknown: true,
+            bridgeActive: false,
+            staSsid: 'UNAVAILABLE',
+            staIp: 'UNAVAILABLE',
+          };
+          this.pushLog(
+            'SYS',
+            'USART1 probe: ESP8266 ROM sync OK, unknown firmware (no ESP-Link banner) · MAIN1 shows CABIN LIGHT'
+          );
+        } else {
+          this.wifiState = {
+            ...this.wifiState,
+            detectionComplete: true,
+            modulePresent: false,
+            firmwareUnknown: false,
+            bridgeActive: false,
+            staSsid: 'UNAVAILABLE',
+            staIp: 'UNAVAILABLE',
+          };
+          this.pushLog(
+            'SYS',
+            'USART1 probe timeout: optional WiFi module not installed · MAIN1 shows CABIN LIGHT'
+          );
+        }
+        this.emit();
+      }, 280)
+    );
   }
 
   startBootSequence(reason = 'TFT Boot'): void {
@@ -237,6 +338,7 @@ export class GrblEngine {
       param45: null,
       param46: null,
     };
+    this.runWifiBootProbe(reason);
     this.pushLog('SYS', `${reason}: ControllerMonitor querying $110-$112, $130-$132, $30, $32, $I...`);
     this.emit();
 
@@ -319,6 +421,153 @@ export class GrblEngine {
     this.controllerFlavor = flavor;
     this.pushLog('SYS', `Controller profile switched to ${flavor}`);
     this.startBootSequence(`Switch to ${flavor}`);
+  }
+
+  setTftBoard(board: TftBoardType): void {
+    if (this.tftBoard === board) return;
+    this.tftBoard = board;
+    if (this.wifiState.bridgeActive) {
+      this.exitBridgeMode('Board switched');
+    }
+    this.pushLog(
+      'SYS',
+      board === 'mks'
+        ? 'Hardware Target: MKS TFT35 v1.0 (STM32F407 + optional USART1 WiFi)'
+        : 'Hardware Target: BIQU TFT35 v1.2 (STM32F103)'
+    );
+    this.startBootSequence(`Switch board to ${board.toUpperCase()}`);
+  }
+
+  setWifiModuleHardware(hw: WifiModuleHardware): void {
+    if (this.wifiState.hardware === hw && this.tftBoard === 'mks') return;
+    if (this.wifiState.bridgeActive) {
+      this.exitBridgeMode('WiFi hardware changed');
+    }
+    this.wifiState = {
+      ...this.wifiState,
+      hardware: hw,
+    };
+    const label =
+      hw === 'esp-link'
+        ? 'ESP8266 (ESP-Link Firmware)'
+        : hw === 'unknown'
+          ? 'ESP8266 (Unknown Firmware)'
+          : 'Not Installed';
+    this.pushLog('SYS', `Optional MKS WiFi Module set to: ${label}`);
+    if (this.tftBoard === 'mks') {
+      this.startBootSequence('WiFi hardware config update');
+    } else {
+      this.emit();
+    }
+  }
+
+  enterBridgeMode(): boolean {
+    if (this.tftBoard !== 'mks' || !this.wifiState.modulePresent) {
+      this.pushLog('SYS', 'BRIDGE blocked: requires MKS TFT35 v1.0 with ESP-Link recognized');
+      this.emit();
+      return false;
+    }
+    this.wifiState = {
+      ...this.wifiState,
+      bridgeActive: true,
+    };
+    this.pushLog('SYS', 'BRIDGE_COMMAND_OWNER_ACQUIRED · USART1 (ESP-Link TCP:23) ↔ USART3 bridged');
+    this.emit();
+    return true;
+  }
+
+  exitBridgeMode(reason = 'EXIT pressed'): void {
+    if (!this.wifiState.bridgeActive) return;
+    this.wifiState = {
+      ...this.wifiState,
+      bridgeActive: false,
+    };
+    this.pushLog(
+      'SYS',
+      `BRIDGE_COMMAND_OWNER_RELEASED (${reason}) · USART1 flushed & isolated from controller`
+    );
+    this.emit();
+  }
+
+  resetWifiModule(): void {
+    const hw = this.wifiState.hardware;
+    this.exitBridgeMode('Module Reset');
+    this.pushLog('SYS', 'ESP8266 PA8 hardware RESET triggered via USART1...');
+    if (hw === 'esp-link') {
+      this.wifiState = {
+        ...this.wifiState,
+        detectionComplete: true,
+        modulePresent: true,
+        firmwareUnknown: false,
+        staSsid: 'K40_Workshop',
+        staIp: '192.168.1.142',
+        lastPacketSummary: 'RESET OK (ESP-Link AP+STA online)',
+      };
+      this.pushLog('SYS', 'USART1 RX: esp-link reset ok (STA 192.168.1.142 / AP 192.168.4.1)');
+    } else if (hw === 'unknown') {
+      this.wifiState = {
+        ...this.wifiState,
+        detectionComplete: true,
+        modulePresent: false,
+        firmwareUnknown: true,
+        staSsid: 'UNAVAILABLE',
+        staIp: 'UNAVAILABLE',
+        lastPacketSummary: 'RESET SENT (Unknown firmware)',
+      };
+      this.pushLog('SYS', 'ESP8266 reset sent (non-ESP-Link firmware)');
+    } else {
+      this.wifiState = {
+        ...this.wifiState,
+        detectionComplete: true,
+        modulePresent: false,
+        firmwareUnknown: false,
+        lastPacketSummary: 'WIFI MODULE NOT DETECTED',
+      };
+      this.pushLog('SYS', 'ESP8266 reset: no module response on USART1');
+    }
+    this.emit();
+  }
+
+  sendWifiTcpCommand(rawCmd: string): void {
+    const cmd = rawCmd.trim();
+    if (!cmd) return;
+    if (this.tftBoard !== 'mks' || this.wifiState.hardware === 'none') {
+      this.pushLog('SYS', `WiFi TCP:23 dropped (no WiFi module installed): ${cmd}`);
+      this.emit();
+      return;
+    }
+    if (this.wifiState.hardware !== 'esp-link' || !this.wifiState.modulePresent) {
+      this.wifiState = {
+        ...this.wifiState,
+        discardedPackets: this.wifiState.discardedPackets + 1,
+        lastPacketSummary: `DISCARDED (NO ESP-LINK): ${cmd}`,
+      };
+      this.pushLog('SYS', `USART1 RX discarded (ESP-Link not active): ${cmd}`);
+      this.emit();
+      return;
+    }
+    if (!this.wifiState.bridgeActive) {
+      this.wifiState = {
+        ...this.wifiState,
+        discardedPackets: this.wifiState.discardedPackets + 1,
+        lastPacketSummary: `ISOLATED (BRIDGE OFF): ${cmd}`,
+      };
+      this.pushLog(
+        'SYS',
+        `WiFi_Task: discarded TCP:23 packet outside Bridge Mode (${cmd}) — USART3 isolated`
+      );
+      this.emit();
+      return;
+    }
+    this.pushLog('TX', `[WiFi TCP:23 → USART1 → USART3] ${cmd}`);
+    this.sendCommand(cmd, true);
+    this.wifiState = {
+      ...this.wifiState,
+      rxPackets: this.wifiState.rxPackets + 1,
+      txPackets: this.wifiState.txPackets + (this.connected ? 1 : 0),
+      lastPacketSummary: `BRIDGED: ${cmd}`,
+    };
+    this.emit();
   }
 
   setControllerGrblParam(param: 22 | 44 | 45 | 46, value: number): void {

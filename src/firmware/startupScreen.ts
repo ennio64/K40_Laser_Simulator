@@ -239,7 +239,39 @@ export function drawStartupConnectScreen(
   ctx.fillRect(0, 0, 480, 320);
 
   // Top bar
-  drawText(ctx, 'BIQU TFT35', 18, 20, '#F8FAFC', 13, 700, 'left');
+  const boardLabel = snapshot.tftBoard === 'mks' ? 'MKS TFT35' : 'BIQU TFT35';
+  drawText(ctx, boardLabel, 18, 20, '#F8FAFC', 13, 700, 'left');
+  if (snapshot.tftBoard === 'mks') {
+    const wifiText = !snapshot.wifi.detectionComplete
+      ? 'WIFI PROBING'
+      : snapshot.wifi.modulePresent
+        ? 'WIFI ESP-LINK'
+        : snapshot.wifi.firmwareUnknown
+          ? 'ESP UNKNOWN'
+          : 'NO WIFI';
+    const wifiBg = !snapshot.wifi.detectionComplete
+      ? '#36260E'
+      : snapshot.wifi.modulePresent
+        ? '#102E22'
+        : snapshot.wifi.firmwareUnknown
+          ? '#3B280D'
+          : '#1E293B';
+    const wifiBorder = !snapshot.wifi.detectionComplete
+      ? '#92400E'
+      : snapshot.wifi.modulePresent
+        ? '#15803D'
+        : snapshot.wifi.firmwareUnknown
+          ? '#B45309'
+          : '#334155';
+    const wifiFg = !snapshot.wifi.detectionComplete
+      ? '#FBBF24'
+      : snapshot.wifi.modulePresent
+        ? '#4ADE80'
+        : snapshot.wifi.firmwareUnknown
+          ? '#FBBF24'
+          : '#94A3B8';
+    drawPill(ctx, 112, 10, 94, 19, wifiBg, wifiBorder, wifiText, wifiFg, 9);
+  }
   if (!identified) {
     drawPill(ctx, 390, 10, 72, 19, '#36260E', '#92400E', 'PROBING', '#FBBF24', 10);
   } else if (isGrbl) {
@@ -256,15 +288,15 @@ export function drawStartupConnectScreen(
     drawText(ctx, 'QUERYING $I & AXES', 240, 141, '#94A3B8', 11, 400, 'center');
     drawPill(ctx, 194, 156, 92, 18, '#1E293B', '#334155', 'AUTO DETECT', '#94A3B8', 10);
   } else if (isGrbl) {
-    if (!drawBmp(ctx, '00_I_LogoGrblHAL.bmp', 166, 44, 148, 82)) {
-      fillRoundRect(ctx, 166, 44, 148, 82, 12, '#1A222F', '#2D3A4F', 1);
+    if (!drawBmp(ctx, '00_I_grblHAL_Logo.bmp', 170, 49, 140, 72)) {
+      fillRoundRect(ctx, 170, 49, 140, 72, 12, '#1A222F', '#2D3A4F', 1);
       drawText(ctx, 'grblHAL', 240, 85, '#F8FAFC', 22, 700, 'center');
     }
     drawText(ctx, 'CONTROLLER IDENTIFIED', 240, 140, '#CBD5E1', 11, 400, 'center');
     drawPill(ctx, 194, 154, 92, 18, '#102E22', '#15803D', '3 AXIS - XYZ', '#4ADE80', 10);
   } else {
-    if (!drawBmp(ctx, '00_I_LogoFluidNC.bmp', 144, 44, 192, 82)) {
-      fillRoundRect(ctx, 144, 44, 192, 82, 12, '#1A222F', '#2D3A4F', 1);
+    if (!drawBmp(ctx, '00_I_FluidNC_Logo.bmp', 170, 49, 140, 72)) {
+      fillRoundRect(ctx, 170, 49, 140, 72, 12, '#1A222F', '#2D3A4F', 1);
       drawText(ctx, 'FluidNC', 240, 85, '#F8FAFC', 22, 700, 'center');
     }
     drawText(ctx, 'CONTROLLER IDENTIFIED', 240, 140, '#CBD5E1', 11, 400, 'center');

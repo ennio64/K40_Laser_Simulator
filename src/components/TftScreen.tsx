@@ -222,6 +222,8 @@ export const TftScreen: React.FC<TftScreenProps> = ({
   const [calibStep, setCalibStep] = useState<number>(0);
   const [focusResetConfirm, setFocusResetConfirm] = useState<'none' | 'confirm' | 'done'>('none');
   const [mainWarningPopup, setMainWarningPopup] = useState<'none' | 'home' | 'laserMode'>('none');
+  const [wifiConfirm, setWifiConfirm] = useState<'none' | 'dump' | 'upload'>('none');
+  const [wifiPopup, setWifiPopup] = useState<{ message: string; ok: boolean; expiresAt: number } | null>(null);
   const [tickNow, setTickNow] = useState<number>(() => Date.now());
 
   const currentScreen = screenStack[screenStack.length - 1] ?? 'main';
@@ -295,12 +297,18 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       setCalibStep(0);
       setFocusResetConfirm('none');
       setMainWarningPopup('none');
+      setWifiConfirm('none');
+      setWifiPopup(null);
     }
   }, [navigationSignal]);
 
   useEffect(() => {
     if (currentScreen !== 'main' && mainWarningPopup !== 'none') {
       setMainWarningPopup('none');
+    }
+    if (currentScreen !== 'wifiModule' && (wifiConfirm !== 'none' || wifiPopup !== null)) {
+      setWifiConfirm('none');
+      setWifiPopup(null);
     }
     if (currentScreen !== 'materialTest' && framePendingInfo) {
       setFramePendingInfo(false);
@@ -317,7 +325,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
     if (currentScreen === 'job' && jobStage === 'browser') {
       setJobPageOffset(0);
     }
-  }, [currentScreen, focusData.materialThicknessMm, jobStage, focusResetConfirm, mainWarningPopup, framePendingInfo, jobPreviewFraming]);
+  }, [currentScreen, focusData.materialThicknessMm, jobStage, focusResetConfirm, mainWarningPopup, framePendingInfo, jobPreviewFraming, wifiConfirm, wifiPopup]);
 
   // Keep Material Test monitor synced with job completion/abort
   useEffect(() => {
@@ -421,6 +429,9 @@ export const TftScreen: React.FC<TftScreenProps> = ({
   }, [currentScreen, jobStage, jobProgress.finished, jobProgress.aborted]);
 
   const triggerExitPop = () => {
+    if (currentScreen === 'bridge') {
+      grblEngine.exitBridgeMode('Bridge Scene Exited');
+    }
     setExitYellow(true);
     window.setTimeout(() => {
       setExitYellow(false);
@@ -539,16 +550,16 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       ctx.restore();
     };
 
-    const drawExitBtn = (x = 359, y = 247, disabled = false) => {
+    const drawExitBtn = (x = 344, y = 249, disabled = false) => {
       if (disabled) {
-        if (!drawBmp(ctx, '02_B_ExitDis.bmp', x, y, 115, 38)) {
+        if (!drawBmp(ctx, '00_B_ExitDis.bmp', x, y, 130, 38)) {
           ctx.save();
-          fillRoundRect(x, y, 115, 38, 6, '#1A212B', '#3B485C', 1.5);
-          drawFirmwareText(ctx, x + 42, y + 13, 'EXIT', '#7C93AA', 13);
+          fillRoundRect(x, y, 130, 38, 6, '#1A212B', '#3B485C', 1.5);
+          drawFirmwareText(ctx, x + 48, y + 13, 'EXIT', '#7C93AA', 13);
           ctx.restore();
         }
       } else {
-        drawBmp(ctx, exitYellow ? '02_B_ExitYellow.bmp' : '02_B_ExitBlue.bmp', x, y, 115, 38);
+        drawBmp(ctx, exitYellow ? '00_B_ExitYellow.bmp' : '00_B_ExitBlue.bmp', x, y, 130, 38);
       }
     };
 
@@ -578,18 +589,27 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       drawBmp(ctx, '00_P_MainLogoBox.bmp', 202, 49, 275, 105);
       drawBmp(ctx, '00_B_Stop.bmp', 242, 225, 232, 60);
 
+      const bridgeAvailable =
+        snapshot.tftBoard === 'mks' &&
+        snapshot.wifi.detectionComplete &&
+        snapshot.wifi.modulePresent;
+
       if (!main2Active) {
         drawBmp(ctx, '00_B_Home.bmp', 6, 160, 114, 60);
         drawBmp(ctx, '00_B_Jog.bmp', 124, 160, 114, 60);
         drawBmp(ctx, '00_B_Origin.bmp', 242, 160, 114, 60);
-        drawBmp(
-          ctx,
-          snapshot.cabinLight ? '00_B_CABIN_LIGHT_ON.bmp' : '00_B_CABIN_LIGHT_OFF.bmp',
-          360,
-          160,
-          114,
-          60
-        );
+        if (bridgeAvailable) {
+          drawBmp(ctx, '00_B_Bridge.bmp', 360, 160, 114, 60);
+        } else {
+          drawBmp(
+            ctx,
+            snapshot.cabinLight ? '00_B_CABIN_LIGHT_ON.bmp' : '00_B_CABIN_LIGHT_OFF.bmp',
+            360,
+            160,
+            114,
+            60
+          );
+        }
         drawBmp(ctx, '00_B_Focus.bmp', 6, 225, 114, 60);
         drawBmp(ctx, '00_B_TestLaser.bmp', 124, 225, 114, 60);
       } else {
@@ -655,6 +675,73 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       return;
     }
 
+    if (currentScreen === 'bridge') {
+      drawBaseChrome(false);
+      drawCoordBox(49, mainShowWPos);
+      drawBmp(ctx, '11_P_FeedPowerBox.bmp', 4, 161, 195, 76);
+
+      const laserPct = snapshot.connected
+        ? Math.min(
+            100,
+            Math.round(
+              ((snapshot.laserOn ? snapshot.laserPowerS : 0) * 100) /
+                Math.max(1, snapshot.axisSettings.laserMaxS)
+            )
+          )
+        : -1;
+      const feedVal = snapshot.connected ? Math.round(snapshot.feedRate) : -1;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(4 + 109, 161 + 13, 37, 18);
+      ctx.fillRect(4 + 109, 161 + 44, 37, 18);
+      drawSegmentTextCentered(
+        ctx,
+        113,
+        174,
+        38,
+        18,
+        laserPct >= 0 ? String(laserPct) : '---',
+        14,
+        '#FFFFFF',
+        true,
+        false
+      );
+      drawSegmentTextCentered(
+        ctx,
+        113,
+        205,
+        38,
+        18,
+        feedVal >= 0 ? String(feedVal) : '---',
+        14,
+        '#FFFFFF',
+        true,
+        false
+      );
+
+      drawBmp(ctx, '11_B_EStop.bmp', 270, 74, 144, 144);
+      drawBmp(ctx, '11_T_Title.bmp', 380, 200, 99, 28);
+
+      const isAlarm = !snapshot.connected || snapshot.state === 'Alarm';
+      const unlockBmp = isAlarm
+        ? tickNow % 1000 < 500
+          ? '11_B_BridgeAlarm.bmp'
+          : '11_B_BridgeAlarmYellow.bmp'
+        : '11_B_BridgeUnlock.bmp';
+      drawBmp(ctx, unlockBmp, 15, 248, 130, 38);
+
+      const isHeld = snapshot.state === 'Hold';
+      drawBmp(
+        ctx,
+        isHeld ? '11_B_BridgeCycleStart.bmp' : '11_B_BridgeHold.bmp',
+        175,
+        248,
+        130,
+        38
+      );
+      drawBmp(ctx, exitYellow ? '00_B_ExitYellow.bmp' : '00_B_ExitBlue.bmp', 335, 248, 130, 38);
+      return;
+    }
+
     if (currentScreen === 'home') {
       drawBaseChrome();
       drawCoordBox(49, false);
@@ -667,7 +754,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       }
       drawBmp(ctx, '01_B_ZeroZ.bmp', 347, 136, 129, 77);
       drawBmp(ctx, '01_T_Title.bmp', 41, 199, 119, 44);
-      drawExitBtn(359, 247);
+      drawExitBtn(344, 249);
       return;
     }
 
@@ -699,7 +786,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       drawBmp(ctx, '02_I_ZminusLabel.bmp', 330, 220, 24, 25);
       drawBmp(ctx, '02_I_ZplusLabel.bmp', 306, 68, 34, 26);
 
-      drawExitBtn(361, 246);
+      drawExitBtn(344, 249);
       return;
     }
 
@@ -712,7 +799,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       drawBmp(ctx, '03_B_ZeroXY.bmp', 214, 136, 129, 77);
       drawBmp(ctx, '03_B_ZeroZ.bmp', 347, 136, 129, 77);
       drawBmp(ctx, '03_T_Title.bmp', 213, 234, 119, 34);
-      drawExitBtn(359, 247);
+      drawExitBtn(344, 249);
       return;
     }
 
@@ -729,7 +816,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         107
       );
       drawBmp(ctx, snapshot.coolant.exhaust ? '04_B_Exhaust_ON.bmp' : '04_B_Exhaust_OFF.bmp', 325, 109, 145, 103);
-      drawExitBtn(359, 247);
+      drawExitBtn(344, 249);
       return;
     }
 
@@ -774,7 +861,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         drawAlphaCentered(ctx, 128, 242, 224, 16, 'HOLD FIRE 2.0S', '#00FFFF', 2);
       }
 
-      drawExitBtn(360, 248);
+      drawExitBtn(344, 249);
       return;
     }
 
@@ -860,7 +947,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         true
       );
 
-      drawExitBtn(364, 249);
+      drawExitBtn(344, 249);
       return;
     }
 
@@ -944,7 +1031,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         ctx.restore();
       }
 
-      drawBmp(ctx, exitYellow ? '09_B_Back_Yellow.bmp' : '09_B_Back.bmp', 344, 249, 130, 38);
+      drawBmp(ctx, exitYellow ? '00_B_Back_Yellow.bmp' : '00_B_Back.bmp', 344, 249, 130, 38);
       return;
     }
 
@@ -1012,7 +1099,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         false,
         true
       );
-      drawBmp(ctx, exitYellow ? '09_B_Back_Yellow.bmp' : '09_B_Back.bmp', 344, 250, 130, 38);
+      drawBmp(ctx, exitYellow ? '00_B_Back_Yellow.bmp' : '00_B_Back.bmp', 344, 250, 130, 38);
       return;
     }
 
@@ -1093,17 +1180,17 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       ctx.fillRect(2, 45, 475, 245);
 
       const n = materialSettings.gridSize;
-      const gridX = 69;
-      const gridY = 70;
+      const gridX = 76;
+      const gridY = 75;
       const gridW = 250;
-      const gridH = 142;
+      const gridH = 146;
 
       // Bounding box enclosing dynamic top label, matrix, scales, SPEED and POWER %,
-      // positioned left enough for SPEED and high enough to keep 09_T_Title untouched at y=263.
-      const perimX = 2;
+      // staying cleanly above 09_T_Title at y=263 (MT_PERIM_X=5, Y=47, W=328, H=212).
+      const perimX = 5;
       const perimY = 47;
-      const perimW = 325; // x=2..326
-      const perimH = 210; // y=47..256 (6px above 09_T_Title at y=263)
+      const perimW = 328;
+      const perimH = 212;
 
       // Dynamic test header centered above the matrix
       const modeLabel = materialSettings.engraveMode ? 'ENGRAVE' : 'CUT';
@@ -1113,10 +1200,10 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       ctx.font = 'bold 12px "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillText(dynamicHeader, gridX + Math.floor(gridW / 2), 52);
+      ctx.fillText(dynamicHeader, gridX + Math.floor(gridW / 2), 54);
       ctx.restore();
 
-      drawBmp(ctx, '09_I_Speed.bmp', 7, gridY + Math.floor((gridH - 96) / 2), 11, 96);
+      drawBmp(ctx, '09_I_Speed.bmp', 9, gridY + Math.floor((gridH - 96) / 2), 11, 96);
       for (let r = 0; r < n; r++) {
         for (let c = 0; c < n; c++) {
           const x0 = gridX + Math.floor((c * gridW) / n) + 1;
@@ -1135,7 +1222,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         }
       }
 
-      // Speed vertical labels (fixed-height 14px 7-segment matching MT_SPEED_LABEL_X/W)
+      // Speed vertical labels (fixed-height 14px 7-segment matching MT_SPEED_LABEL_X=20, W=50)
       for (let r = 0; r < n; r++) {
         const val = Math.round(
           materialSettings.speedMin +
@@ -1143,10 +1230,10 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         );
         const y0 = gridY + Math.floor((r * gridH) / n);
         const y1 = gridY + Math.floor(((r + 1) * gridH) / n);
-        drawSegmentTextCentered(ctx, 19, y0, 49, y1 - y0, String(val), 14, '#FFFFFF', true, false);
+        drawSegmentTextCentered(ctx, 20, y0, 50, y1 - y0, String(val), 14, '#FFFFFF', true, false);
       }
 
-      // Power horizontal labels (fixed-height 14px 7-segment)
+      // Power horizontal labels (fixed-height 14px 7-segment at y=221, h=20)
       for (let c = 0; c < n; c++) {
         const val = Math.round(
           materialSettings.powerMin +
@@ -1154,9 +1241,9 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         );
         const x0 = gridX + Math.floor((c * gridW) / n);
         const x1 = gridX + Math.floor(((c + 1) * gridW) / n);
-        drawSegmentTextCentered(ctx, x0, 213, x1 - x0, 19, String(val), 14, '#FFFFFF', true, false);
+        drawSegmentTextCentered(ctx, x0, 221, x1 - x0, 20, String(val), 14, '#FFFFFF', true, false);
       }
-      drawBmp(ctx, '09_I_Power.bmp', gridX + Math.floor((gridW - 96) / 2), 233, 96, 18);
+      drawBmp(ctx, '09_I_Power.bmp', gridX + Math.floor((gridW - 96) / 2), 242, 96, 18);
 
       // Orange corner delimiters around the complete test area;
       // connect into a full dashed perimeter while FRAMING... is active.
@@ -1174,7 +1261,6 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         ctx.lineDashOffset = -(Math.floor(tickNow / 90) % 12);
         ctx.strokeRect(px0, py0, px1 - px0, py1 - py0);
         ctx.restore();
-        // Emphasize the 4 corner brackets anchored to the dashed perimeter
         const smallArm = 9;
         ctx.beginPath();
         ctx.moveTo(px0, py0 + smallArm); ctx.lineTo(px0, py0); ctx.lineTo(px0 + smallArm, py0);
@@ -1194,151 +1280,61 @@ export const TftScreen: React.FC<TftScreenProps> = ({
 
       drawBmp(ctx, '09_T_Title.bmp', 7, 263, 158, 25);
 
-      // Slim 34px operational buttons aligned with grid top (y=76), centered around START JOB with 18px equidistant gaps
-      const drawMatSlimBtn = (
+      const drawMatSlimBtnFallback = (
         y: number,
         label: string,
         palette: { top: string; mid: string; bot: string; edge: string },
-        kind: 'frame' | 'framing' | 'start' | 'cut' | 'engrave',
         disabled = false
       ) => {
         const x = 359;
         const w = 115;
         const h = 34;
-        const r = 6;
         const activePalette = disabled
           ? { top: '#262D38', mid: '#1A212B', bot: '#11161D', edge: '#3B485C' }
           : palette;
-        const textColor = disabled ? '#7C93AA' : '#FFFFFF';
         ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.lineTo(x + w - r, y);
-        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-        ctx.lineTo(x + w, y + h - r);
-        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-        ctx.lineTo(x + r, y + h);
-        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-        ctx.lineTo(x, y + r);
-        ctx.quadraticCurveTo(x, y, x + r, y);
-        ctx.closePath();
-
-        const grad = ctx.createLinearGradient(x, y, x, y + h);
-        grad.addColorStop(0, activePalette.top);
-        grad.addColorStop(0.5, activePalette.mid);
-        grad.addColorStop(1, activePalette.bot);
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        // Top glass sheen
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.13)';
-        ctx.fillRect(x + 3, y + 2, w - 6, 12);
-
-        ctx.strokeStyle = activePalette.edge;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        const cy = y + h / 2;
-        if (kind === 'frame' || kind === 'framing') {
-          const ix = kind === 'framing' ? x + 10 : x + 13;
-          const iy = cy - 7.5;
-          const s = 15;
-          const arm = 4.5;
-          ctx.strokeStyle = disabled ? '#7C93AA' : kind === 'framing' ? '#F3E8FF' : '#FFC233';
-          ctx.lineWidth = 2.1;
-          ctx.beginPath();
-          ctx.moveTo(ix, iy + arm); ctx.lineTo(ix, iy); ctx.lineTo(ix + arm, iy);
-          ctx.moveTo(ix + s - arm, iy); ctx.lineTo(ix + s, iy); ctx.lineTo(ix + s, iy + arm);
-          ctx.moveTo(ix, iy + s - arm); ctx.lineTo(ix, iy + s); ctx.lineTo(ix + arm, iy + s);
-          ctx.moveTo(ix + s - arm, iy + s); ctx.lineTo(ix + s, iy + s); ctx.lineTo(ix + s, iy + s - arm);
-          ctx.stroke();
-          drawFirmwareText(
-            ctx,
-            kind === 'framing' ? x + 31 : x + 46,
-            y + 11,
-            label,
-            textColor,
-            kind === 'framing' ? 11 : 13
-          );
-        } else if (kind === 'start') {
-          ctx.fillStyle = disabled ? '#7C93AA' : '#2CFF5A';
-          ctx.beginPath();
-          ctx.moveTo(x + 12, cy - 7);
-          ctx.lineTo(x + 24, cy);
-          ctx.lineTo(x + 12, cy + 7);
-          ctx.closePath();
-          ctx.fill();
-          drawFirmwareText(ctx, x + 31, y + 10, label, textColor, 12);
-        } else if (kind === 'cut') {
-          // Scissors icon
-          ctx.strokeStyle = textColor;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(x + 14, cy - 4.5, 2.8, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(x + 14, cy + 4.5, 2.8, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(x + 16.5, cy - 3.2);
-          ctx.lineTo(x + 29, cy + 5.5);
-          ctx.moveTo(x + 16.5, cy + 3.2);
-          ctx.lineTo(x + 29, cy - 5.5);
-          ctx.stroke();
-          drawFirmwareText(ctx, x + 52, y + 10, label, textColor, 13);
-        } else {
-          // Engrave crosshair icon
-          const cxIcon = x + 20;
-          ctx.strokeStyle = textColor;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(cxIcon, cy, 6, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(cxIcon - 9, cy);
-          ctx.lineTo(cxIcon + 9, cy);
-          ctx.moveTo(cxIcon, cy - 9);
-          ctx.lineTo(cxIcon, cy + 9);
-          ctx.stroke();
-          drawFirmwareText(ctx, x + 40, y + 10, label, textColor, 12);
-        }
+        fillRoundRect(x, y, w, h, 6, activePalette.mid, activePalette.edge, 1.5);
+        drawFirmwareText(ctx, x + 16, y + 10, label, disabled ? '#7C93AA' : '#FFFFFF', 12);
         ctx.restore();
       };
 
-      if (framePendingInfo) {
-        if (!drawBmp(ctx, '09_B_Framing.bmp', 359, 76, 115, 34)) {
-          drawMatSlimBtn(
-            76,
-            'FRAMING...',
-            { top: '#9B4DFF', mid: '#6322B8', bot: '#310E63', edge: '#C68BFF' },
-            'framing'
-          );
-        }
-      } else {
-        drawMatSlimBtn(
+      const frameBmp = framePendingInfo ? '09_B_Framing.bmp' : '09_B_Frame.bmp';
+      if (!drawBmp(ctx, frameBmp, 359, 76, 115, 34)) {
+        drawMatSlimBtnFallback(
           76,
-          'FRAME',
-          { top: '#E87400', mid: '#A34800', bot: '#542100', edge: '#FF9E1B' },
-          'frame'
+          framePendingInfo ? 'FRAMING...' : 'FRAME',
+          framePendingInfo
+            ? { top: '#9B4DFF', mid: '#6322B8', bot: '#310E63', edge: '#C68BFF' }
+            : { top: '#E87400', mid: '#A34800', bot: '#542100', edge: '#FF9E1B' }
         );
       }
-      drawMatSlimBtn(
-        128,
-        'START JOB',
-        { top: '#128E30', mid: '#095A1B', bot: '#032B0C', edge: '#18EB44' },
-        'start',
-        framePendingInfo
-      );
-      drawMatSlimBtn(
-        180,
-        materialSettings.engraveMode ? 'ENGRAVE' : 'CUT',
-        materialSettings.engraveMode
-          ? { top: '#786100', mid: '#403300', bot: '#1B1500', edge: '#D4B414' }
-          : { top: '#A3161D', mid: '#5A080C', bot: '#260305', edge: '#E8353E' },
-        materialSettings.engraveMode ? 'engrave' : 'cut',
-        framePendingInfo
-      );
-      drawExitBtn(359, 251, framePendingInfo);
+      const startBmp = framePendingInfo ? '09_B_StartJobDis.bmp' : '09_B_StartJob.bmp';
+      if (!drawBmp(ctx, startBmp, 359, 128, 115, 34)) {
+        drawMatSlimBtnFallback(
+          128,
+          'START JOB',
+          { top: '#128E30', mid: '#095A1B', bot: '#032B0C', edge: '#18EB44' },
+          framePendingInfo
+        );
+      }
+      const modeBmp = materialSettings.engraveMode
+        ? framePendingInfo
+          ? '09_B_EngraveDis.bmp'
+          : '09_B_Engrave.bmp'
+        : framePendingInfo
+          ? '09_B_CutDis.bmp'
+          : '09_B_Cut.bmp';
+      if (!drawBmp(ctx, modeBmp, 359, 180, 115, 34)) {
+        drawMatSlimBtnFallback(
+          180,
+          materialSettings.engraveMode ? 'ENGRAVE' : 'CUT',
+          materialSettings.engraveMode
+            ? { top: '#786100', mid: '#403300', bot: '#1B1500', edge: '#D4B414' }
+            : { top: '#A3161D', mid: '#5A080C', bot: '#260305', edge: '#E8353E' },
+          framePendingInfo
+        );
+      }
+      drawExitBtn(344, 249, framePendingInfo);
 
       // Modal overlays
       if (matModal.kind === 'confirm') {
@@ -1433,7 +1429,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       drawBmp(ctx, materialSettings.gridSize === 3 ? '09_B_Matrix_3x3_Sel.bmp' : '09_B_Matrix_3x3.bmp', 28, 226, 41, 52);
       drawBmp(ctx, materialSettings.gridSize === 5 ? '09_B_Matrix_5x5_Sel.bmp' : '09_B_Matrix_5x5.bmp', 114, 226, 41, 52);
       drawBmp(ctx, materialSettings.gridSize === 7 ? '09_B_Matrix_7x7_Sel.bmp' : '09_B_Matrix_7x7.bmp', 198, 226, 41, 52);
-      drawBmp(ctx, defaultsBackPressed ? '09_B_Back_Yellow.bmp' : '09_B_Back.bmp', 344, 248, 130, 38);
+      drawBmp(ctx, defaultsBackPressed ? '00_B_Back_Yellow.bmp' : '00_B_Back.bmp', 344, 248, 130, 38);
       return;
     }
 
@@ -1461,7 +1457,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       drawSegmentTextCentered(ctx, 378, 184, 88, 25, String(d.perimeterSpeed), 18, SEGMENT_CYAN, false, true);
       drawSegmentTextCentered(ctx, 378, 213, 88, 25, String(d.perimeterPower), 18, SEGMENT_CYAN, false, true);
 
-      drawBmp(ctx, defaultsBackPressed ? '09_B_Back_Yellow.bmp' : '09_B_Back.bmp', 344, 248, 130, 38);
+      drawBmp(ctx, defaultsBackPressed ? '00_B_Back_Yellow.bmp' : '00_B_Back.bmp', 344, 248, 130, 38);
       return;
     }
 
@@ -1764,20 +1760,25 @@ export const TftScreen: React.FC<TftScreenProps> = ({
 
       const drawPreviewScene = () => {
         const fname = jobSelectedPath?.split('/').pop() ?? 'FILE';
-        drawWorkspaceBanner('G-CODE PREVIEW', fname.slice(0, 26), SEGMENT_CYAN);
+        const hasPreviewPanelBmp = drawBmp(ctx, '10_P_Preview.bmp', 0, 46, 480, 244);
+        if (!hasPreviewPanelBmp) {
+          drawWorkspaceBanner('G-CODE PREVIEW', fname.slice(0, 26), SEGMENT_CYAN);
+          drawPanelCard(8, 76, 304, 212, '#1A75B8', '#05182C', '#020B16', 7);
+          drawDigitalWell(16, 84, 288, 196, '#184468');
+        } else {
+          ctx.save();
+          ctx.fillStyle = SEGMENT_CYAN;
+          ctx.font = 'bold 12px "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'top';
+          ctx.fillText(fname.slice(0, 26), 466, 54);
+          ctx.restore();
+        }
 
-        // Left toolpath viewport card
-        const px0 = 8;
-        const py0 = 76;
-        const plotW = 304;
-        const plotH = 212;
-        drawPanelCard(px0, py0, plotW, plotH, '#1A75B8', '#05182C', '#020B16', 7);
-
-        const vx0 = px0 + 8;
-        const vy0 = py0 + 8;
-        const vw = plotW - 16;
-        const vh = plotH - 16;
-        drawDigitalWell(vx0, vy0, vw, vh, '#184468');
+        const vx0 = 18;
+        const vy0 = 86;
+        const vw = 283;
+        const vh = 191;
 
         // Subtle bed grid lines
         ctx.save();
@@ -1908,14 +1909,17 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         }
         ctx.restore();
 
-        // Right telemetry card
-        drawPanelCard(318, 76, 156, 142, '#1A75B8', '#061A30', '#020B16', 7);
-        drawFirmwareText(ctx, 326, 82, 'JOB TELEMETRY', '#00E5FF', 11);
-
+        // Right telemetry values
+        if (!hasPreviewPanelBmp) {
+          drawPanelCard(318, 76, 156, 142, '#1A75B8', '#061A30', '#020B16', 7);
+          drawFirmwareText(ctx, 326, 82, 'JOB TELEMETRY', '#00E5FF', 11);
+        }
         const drawMetricRow = (ry: number, label: string, val: string) => {
-          drawFirmwareText(ctx, 326, ry + 5, label, '#9CC5E8', 11);
-          drawDigitalWell(382, ry, 84, 21);
-          drawSegmentTextCentered(ctx, 384, ry + 2, 80, 17, val, 12, SEGMENT_CYAN, true, true);
+          if (!hasPreviewPanelBmp) {
+            drawFirmwareText(ctx, 326, ry + 5, label, '#9CC5E8', 11);
+            drawDigitalWell(382, ry, 84, 21);
+          }
+          drawSegmentTextCentered(ctx, 384, ry + 1, 80, 18, val, 12, SEGMENT_CYAN, true, true);
         };
         drawMetricRow(101, 'LINES', String(jobAnalyzed?.totalLines ?? 0));
         drawMetricRow(127, 'MOVES', String(jobAnalyzed?.motionCount ?? 0));
@@ -2043,43 +2047,59 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       };
 
       if (jobStage === 'browser') {
-        drawWorkspaceBanner('SD JOB BROWSER', `${jobDir}/`, SEGMENT_CYAN);
+        const hasBrowserPanel = drawBmp(ctx, '10_P_Browser.bmp', 0, 46, 480, 244);
+        const dirTag = jobDir === 'SD:' ? 'SD CARD' : `${jobDir}/`;
+        if (!hasBrowserPanel) {
+          drawWorkspaceBanner('SD JOB BROWSER', dirTag, SEGMENT_CYAN);
+        } else {
+          ctx.save();
+          ctx.fillStyle = SEGMENT_CYAN;
+          ctx.font = 'bold 12px "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'top';
+          ctx.fillText(dirTag.slice(0, 28), 466, 54);
+          ctx.restore();
+        }
 
         const visible = entries.slice(jobPageOffset, jobPageOffset + visibleCount);
         for (let i = 0; i < visibleCount; i++) {
           const y = 76 + i * 31;
           const entry = visible[i];
           if (entry) {
-            drawPanelCard(
-              8,
-              y,
-              463,
-              28,
-              entry.isDirectory ? '#2382C8' : '#1868A8',
-              '#072038',
-              '#03101D',
-              5
-            );
-            drawEntryIcon(16, y + 6, entry.isDirectory);
+            if (!drawBmp(ctx, '10_B_RowItem.bmp', 8, y, 463, 28)) {
+              drawPanelCard(
+                8,
+                y,
+                463,
+                28,
+                entry.isDirectory ? '#2382C8' : '#1868A8',
+                '#072038',
+                '#03101D',
+                5
+              );
+            }
+            if (!drawBmp(ctx, entry.isDirectory ? '10_I_Folder.bmp' : '10_I_GcodeFile.bmp', 16, y + 6, 16, 16)) {
+              drawEntryIcon(16, y + 6, entry.isDirectory);
+            }
             drawFirmwareText(
               ctx,
               39,
               y + 7,
-              entry.name.slice(0, 30),
+              entry.name.slice(0, 28),
               entry.isDirectory ? '#FFE478' : '#FFFFFF',
               14
             );
             if (entry.isDirectory) {
-              drawDigitalWell(406, y + 4, 57, 20, '#2B5B84');
+              if (!hasBrowserPanel) drawDigitalWell(406, y + 4, 57, 20, '#2B5B84');
               drawFirmwareText(ctx, 421, y + 8, 'DIR', '#FFC82C', 11);
             } else {
               const szLabel =
                 entry.size < 1024 ? `${entry.size}B` : `${Math.floor(entry.size / 1024)}K`;
-              drawDigitalWell(406, y + 4, 57, 20, '#1D496E');
+              if (!hasBrowserPanel) drawDigitalWell(406, y + 4, 57, 20, '#1D496E');
               const szW = szLabel.length * 7;
               drawFirmwareText(ctx, Math.floor(406 + (57 - szW) / 2), y + 8, szLabel, SEGMENT_CYAN, 11);
             }
-          } else {
+          } else if (!hasBrowserPanel) {
             ctx.save();
             roundRectPath(8, y, 463, 28, 5);
             ctx.fillStyle = '#030911';
@@ -2091,44 +2111,84 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           }
         }
 
+        const canGoUp = jobDir !== 'SD:';
         const hasPrev = jobPageOffset > 0;
         const hasNext = jobPageOffset + visibleCount < entries.length;
-        drawBevelBtn(8, 263, 118, 289, 'UP', jobDir !== 'SD:' ? 'blue' : 'disabled', 'up');
-        drawBevelBtn(126, 263, 236, 289, 'PREV', hasPrev ? 'blue' : 'disabled', 'prev');
-        drawBevelBtn(244, 263, 354, 289, 'NEXT', hasNext ? 'blue' : 'disabled', 'next');
-        drawBevelBtn(362, 263, 472, 289, 'BACK', 'blue', 'back');
+        if (!drawBmp(ctx, canGoUp ? '10_B_Up.bmp' : '10_B_UpDis.bmp', 8, 263, 110, 26)) {
+          drawBevelBtn(8, 263, 118, 289, 'UP', canGoUp ? 'blue' : 'disabled', 'up');
+        }
+        if (!drawBmp(ctx, hasPrev ? '10_B_Prev.bmp' : '10_B_PrevDis.bmp', 126, 263, 110, 26)) {
+          drawBevelBtn(126, 263, 236, 289, 'PREV', hasPrev ? 'blue' : 'disabled', 'prev');
+        }
+        if (!drawBmp(ctx, hasNext ? '10_B_Next.bmp' : '10_B_NextDis.bmp', 244, 263, 110, 26)) {
+          drawBevelBtn(244, 263, 354, 289, 'NEXT', hasNext ? 'blue' : 'disabled', 'next');
+        }
+        if (!drawBmp(ctx, '10_B_BackBar.bmp', 362, 263, 110, 26)) {
+          drawBevelBtn(362, 263, 472, 289, 'BACK', 'blue', 'back');
+        }
       } else if (jobStage === 'preview') {
         drawPreviewScene();
       } else if (jobStage === 'confirm') {
         drawPreviewScene();
         const fname = (jobSelectedPath?.split('/').pop() ?? 'JOB').slice(0, 26);
-        drawConfirmModal(
-          'START LASER JOB?',
-          'SEND G-CODE TO CONTROLLER?',
-          fname,
-          false,
-          'CANCEL',
-          'red',
-          'stop',
-          'EXECUTE',
-          'green',
-          'play'
-        );
+        if (drawBmp(ctx, '10_P_ConfirmJob.bmp', 75, 74, 329, 188)) {
+          drawAlphaCentered(ctx, 85, 156, 309, 20, fname, SEGMENT_CYAN, 2);
+          if (!drawBmp(ctx, '10_B_CancelRed.bmp', 110, 190, 125, 54)) {
+            drawBevelBtn(110, 190, 235, 244, 'CANCEL', 'red', 'stop');
+          }
+          if (!drawBmp(ctx, '10_B_ExecuteGreen.bmp', 245, 190, 125, 54)) {
+            drawBevelBtn(245, 190, 370, 244, 'EXECUTE', 'green', 'play');
+          }
+        } else {
+          drawConfirmModal(
+            'START LASER JOB?',
+            'SEND G-CODE TO CONTROLLER?',
+            fname,
+            false,
+            'CANCEL',
+            'red',
+            'stop',
+            'EXECUTE',
+            'green',
+            'play'
+          );
+        }
       } else if (jobStage === 'running' || jobStage === 'abortConfirm') {
-        const fname = (jobSelectedPath?.split('/').pop() ?? jobProgress.label).slice(0, 28);
-        drawWorkspaceBanner(
-          'JOB MONITOR',
-          jobProgress.paused ? 'HOLD / PAUSED' : 'STREAMING',
-          jobProgress.paused ? '#FFC82C' : '#18EB44'
-        );
-
-        // Main monitor card matching 09_P_MaterialTestMonitor.bmp
-        drawPanelCard(8, 76, 464, 140, '#1A75B8', '#051A30', '#020B16', 7);
-        drawFirmwareText(ctx, 18, 84, 'FILE:', '#7CC2F5', 12);
-        drawFirmwareText(ctx, 58, 83, fname, '#FFFFFF', 13);
+        const fname = (jobSelectedPath?.split('/').pop() ?? jobProgress.label).slice(0, 26);
+        const hasMonitorPanel = drawBmp(ctx, '10_P_JobMonitor.bmp', 0, 46, 480, 244);
+        if (!hasMonitorPanel) {
+          drawWorkspaceBanner(
+            'JOB MONITOR',
+            jobProgress.paused ? 'HOLD / PAUSED' : 'STREAMING',
+            jobProgress.paused ? '#FFC82C' : '#18EB44'
+          );
+          drawPanelCard(8, 76, 464, 140, '#1A75B8', '#051A30', '#020B16', 7);
+          drawFirmwareText(ctx, 18, 84, 'FILE:', '#7CC2F5', 12);
+          drawFirmwareText(ctx, 58, 83, fname, '#FFFFFF', 13);
+          drawDigitalWell(330, 81, 132, 22);
+          drawDigitalWell(18, 111, 372, 22, '#1E527C');
+          drawDigitalWell(396, 111, 66, 22, '#1E527C');
+          ctx.strokeStyle = '#16456C';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(18, 141);
+          ctx.lineTo(462, 141);
+          ctx.stroke();
+          drawPanelCard(12, 224, 144, 58, '#155485', '#05172A', '#020B16', 7);
+          drawFirmwareText(ctx, 22, 231, 'ELAPSED M.S', '#7CC2F5', 10);
+          drawDigitalWell(20, 246, 128, 28);
+        } else {
+          ctx.save();
+          ctx.fillStyle = jobProgress.paused ? '#FFC82C' : '#18EB44';
+          ctx.font = 'bold 12px "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'top';
+          ctx.fillText(jobProgress.paused ? 'HOLD / PAUSED' : 'STREAMING', 466, 54);
+          ctx.restore();
+          drawFirmwareText(ctx, 58, 85, fname, '#FFFFFF', 13);
+        }
 
         // Line progress counter in top-right well
-        drawDigitalWell(330, 81, 132, 22);
         drawSegmentTextCentered(
           ctx,
           332,
@@ -2147,8 +2207,6 @@ export const TftScreen: React.FC<TftScreenProps> = ({
             ? Math.min(100, Math.floor((jobProgress.executedLines * 100) / jobProgress.totalLines))
             : 0;
 
-        // Progress bar track + glowing cyan fill + inline value with %
-        drawDigitalWell(18, 111, 372, 22, '#1E527C');
         if (pct > 0) {
           const fillW = Math.max(4, Math.round((366 * pct) / 100));
           const barGrad = ctx.createLinearGradient(21, 114, 21, 130);
@@ -2157,32 +2215,25 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           ctx.fillStyle = barGrad;
           ctx.fillRect(21, 114, fillW, 16);
         }
-        drawDigitalWell(396, 111, 66, 22, '#1E527C');
         {
           const pctDigits = String(pct);
           const segH = 14;
           const segW = Math.floor((segH * 9) / 17);
           const digitsW = pctDigits.length * segW + Math.max(0, pctDigits.length - 1) * 2;
           const symW = 10;
-          const totalW = digitsW + 2 + symW;
-          const startX = Math.floor(396 + (66 - totalW) / 2);
+          const totalW = digitsW + 3 + symW;
+          const startX = Math.floor(398 + (62 - totalW) / 2);
           drawSegmentTextCentered(ctx, startX, 113, digitsW, 18, pctDigits, segH, '#FFFFFF', true, false);
-          drawFirmwareText(ctx, startX + digitsW + 2, 115, '%', '#7CC2F5', 13);
+          drawFirmwareText(ctx, startX + digitsW + 3, 115, '%', '#7CC2F5', 13);
         }
 
-        // Horizontal divider inside card
-        ctx.strokeStyle = '#16456C';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(18, 141);
-        ctx.lineTo(462, 141);
-        ctx.stroke();
-
-        // 4 equidistant telemetry columns: X POS (MM), Y POS (MM), FEED MM/M, LASER PWR %
+        // 4 equidistant telemetry columns matching Job.c coordinates
         const drawTeleWell = (wx: number, ww: number, label: string, val: string, col = SEGMENT_CYAN) => {
-          drawFirmwareText(ctx, wx + 2, 148, label, '#7CC2F5', 11);
-          drawDigitalWell(wx, 164, ww, 36);
-          drawSegmentTextCentered(ctx, wx + 2, 168, ww - 4, 28, val, 18, col, true, true);
+          if (!hasMonitorPanel) {
+            drawFirmwareText(ctx, wx, 148, label, '#7CC2F5', 11);
+            drawDigitalWell(wx - 2, 164, ww + 6, 36);
+          }
+          drawSegmentTextCentered(ctx, wx, 168, ww, 26, val, 18, col, true, true);
         };
 
         const sec = Math.floor(jobProgress.elapsedSec);
@@ -2191,22 +2242,18 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           ((snapshot.laserOn ? snapshot.laserPowerS : 0) * 100) /
             Math.max(1, snapshot.axisSettings.laserMaxS)
         );
-        drawTeleWell(18, 105, 'X POS (MM)', snapshot.connected ? snapshot.mpos.x.toFixed(1) : '--.-');
-        drawTeleWell(131, 105, 'Y POS (MM)', snapshot.connected ? snapshot.mpos.y.toFixed(1) : '--.-');
-        drawTeleWell(244, 105, 'FEED MM/M', String(Math.round(snapshot.feedRate)));
+        drawTeleWell(20, 99, 'X POS (MM)', snapshot.connected ? snapshot.mpos.x.toFixed(1) : '--.-');
+        drawTeleWell(133, 99, 'Y POS (MM)', snapshot.connected ? snapshot.mpos.y.toFixed(1) : '--.-');
+        drawTeleWell(246, 99, 'FEED MM/M', String(Math.round(snapshot.feedRate)));
         drawTeleWell(
-          357,
-          105,
+          359,
+          99,
           'LASER PWR %',
           String(pwrPct),
           snapshot.laserOn ? '#FF6B6B' : SEGMENT_CYAN
         );
 
-        // Bottom 3 evenly spaced centered controls (144x58 each, 12px gaps, margins 12px)
-        drawPanelCard(12, 224, 144, 58, '#155485', '#05172A', '#020B16', 7);
-        drawFirmwareText(ctx, 22, 231, 'ELAPSED M.S', '#7CC2F5', 10);
-        drawDigitalWell(20, 246, 128, 28);
-        drawSegmentTextCentered(ctx, 22, 249, 124, 22, clk, 16, SEGMENT_CYAN, true, true);
+        drawSegmentTextCentered(ctx, 22, 248, 124, 22, clk, 16, SEGMENT_CYAN, true, true);
 
         const holdBmp = jobProgress.paused ? '10_B_Resume.bmp' : '10_B_Pause.bmp';
         if (!drawBmp(ctx, holdBmp, 168, 224, 144, 58)) {
@@ -2225,106 +2272,95 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         }
 
         if (jobStage === 'abortConfirm') {
-          drawConfirmModal(
-            'ABORT LASER JOB?',
-            'STOP CONTROLLER AND LASER?',
-            `${pct}% COMPLETE`,
-            true,
-            'NO',
-            'blue',
-            'back',
-            'ABORT',
-            'red',
-            'stop'
-          );
+          if (drawBmp(ctx, '10_P_AbortJob.bmp', 75, 74, 329, 188)) {
+            drawAlphaCentered(ctx, 85, 156, 309, 20, `${pct}% COMPLETE`, SEGMENT_CYAN, 2);
+            if (!drawBmp(ctx, '10_B_NoBlue.bmp', 110, 190, 125, 54)) {
+              drawBevelBtn(110, 190, 235, 244, 'NO', 'blue', 'back');
+            }
+            if (!drawBmp(ctx, '10_B_AbortModalRed.bmp', 245, 190, 125, 54)) {
+              drawBevelBtn(245, 190, 370, 244, 'ABORT', 'red', 'stop');
+            }
+          } else {
+            drawConfirmModal(
+              'ABORT LASER JOB?',
+              'STOP CONTROLLER AND LASER?',
+              `${pct}% COMPLETE`,
+              true,
+              'NO',
+              'blue',
+              'back',
+              'ABORT',
+              'red',
+              'stop'
+            );
+          }
         }
       } else {
         drawWorkspaceBanner('JOB SUMMARY', jobProgress.aborted ? 'STOPPED' : 'DONE', jobProgress.aborted ? '#FF5252' : '#18EB44');
 
         const isAborted = jobProgress.aborted;
-        drawPanelCard(
-          24,
-          80,
-          432,
-          138,
-          isAborted ? '#FF5252' : '#18EB44',
-          '#051A30',
-          '#020B16',
-          8
-        );
-
-        // Status icon circle on left of header
-        ctx.save();
-        ctx.strokeStyle = isAborted ? '#FF5252' : '#18EB44';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.arc(62, 107, 14, 0, Math.PI * 2);
-        ctx.stroke();
-        if (isAborted) {
-          ctx.beginPath();
-          ctx.moveTo(56, 101);
-          ctx.lineTo(68, 113);
-          ctx.moveTo(68, 101);
-          ctx.lineTo(56, 113);
-          ctx.stroke();
+        const resultBmp = isAborted ? '10_P_ResultErr.bmp' : '10_P_ResultOk.bmp';
+        if (drawBmp(ctx, resultBmp, 24, 80, 432, 138)) {
+          const sec = Math.floor(jobProgress.elapsedSec);
+          const timeStr = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+          drawAlphaCentered(ctx, 38, 140, 404, 18, `LINES: ${jobProgress.executedLines} / ${jobProgress.totalLines}`, SEGMENT_CYAN, 2);
+          drawAlphaCentered(ctx, 38, 164, 404, 18, `TIME: ${timeStr}`, '#FFFFFF', 2);
+          drawAlphaCentered(ctx, 38, 190, 404, 16, isAborted ? 'JOB ABORTED BY USER' : 'JOB COMPLETED', '#7CC2F5', 1);
         } else {
-          ctx.beginPath();
-          ctx.moveTo(55, 107);
-          ctx.lineTo(60, 113);
-          ctx.lineTo(70, 101);
-          ctx.stroke();
+          drawPanelCard(
+            24,
+            80,
+            432,
+            138,
+            isAborted ? '#FF5252' : '#18EB44',
+            '#051A30',
+            '#020B16',
+            8
+          );
+          drawFirmwareText(
+            ctx,
+            88,
+            98,
+            isAborted ? 'JOB ABORTED BY USER' : 'JOB COMPLETED',
+            isAborted ? '#FF6B6B' : '#2CFF5A',
+            17
+          );
+          drawFirmwareText(ctx, 44, 142, 'EXECUTED LINES', '#7CC2F5', 11);
+          drawDigitalWell(44, 158, 186, 44);
+          drawSegmentTextCentered(
+            ctx,
+            48,
+            163,
+            178,
+            34,
+            `${jobProgress.executedLines}-${jobProgress.totalLines}`,
+            18,
+            SEGMENT_CYAN,
+            true,
+            true
+          );
+          drawFirmwareText(ctx, 250, 142, 'DURATION (SEC)', '#7CC2F5', 11);
+          drawDigitalWell(250, 158, 186, 44);
+          drawSegmentTextCentered(
+            ctx,
+            254,
+            163,
+            178,
+            34,
+            jobProgress.elapsedSec.toFixed(1),
+            18,
+            SEGMENT_CYAN,
+            true,
+            true
+          );
         }
-        ctx.restore();
 
-        drawFirmwareText(
-          ctx,
-          88,
-          98,
-          isAborted ? 'JOB ABORTED BY USER' : 'JOB COMPLETED',
-          isAborted ? '#FF6B6B' : '#2CFF5A',
-          17
-        );
-
-        ctx.strokeStyle = '#1E4A70';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(38, 130);
-        ctx.lineTo(442, 130);
-        ctx.stroke();
-
-        // Two recessed summary wells
-        drawFirmwareText(ctx, 44, 142, 'EXECUTED LINES', '#7CC2F5', 11);
-        drawDigitalWell(44, 158, 186, 44);
-        drawSegmentTextCentered(
-          ctx,
-          48,
-          163,
-          178,
-          34,
-          `${jobProgress.executedLines}-${jobProgress.totalLines}`,
-          18,
-          SEGMENT_CYAN,
-          true,
-          true
-        );
-
-        drawFirmwareText(ctx, 250, 142, 'DURATION (SEC)', '#7CC2F5', 11);
-        drawDigitalWell(250, 158, 186, 44);
-        drawSegmentTextCentered(
-          ctx,
-          254,
-          163,
-          178,
-          34,
-          jobProgress.elapsedSec.toFixed(1),
-          18,
-          SEGMENT_CYAN,
-          true,
-          true
-        );
-
-        drawBevelBtn(20, 230, 220, 284, 'FILE LIST', 'blue', 'folder');
-        drawBevelBtn(260, 230, 460, 284, 'MAIN MENU', 'blue', 'back');
+        if (!drawBmp(ctx, '10_B_FileList.bmp', 20, 230, 200, 54)) {
+          drawBevelBtn(20, 230, 220, 284, 'FILE LIST', 'blue', 'folder');
+        }
+        if (!drawBmp(ctx, '10_B_Main.bmp', 260, 230, 200, 54)) {
+          drawBevelBtn(260, 230, 460, 284, 'MAIN MENU', 'blue', 'back');
+        }
       }
       return;
     }
@@ -2332,19 +2368,28 @@ export const TftScreen: React.FC<TftScreenProps> = ({
     // SETTINGS & SUB-SCREENS
     drawBaseChrome(true);
     const drawSettingsBackBtn = () => {
-      drawBmp(ctx, exitYellow ? '09_B_Back_Yellow.bmp' : '09_B_Back.bmp', 344, 248, 130, 38);
+      drawBmp(ctx, exitYellow ? '00_B_Back_Yellow.bmp' : '00_B_Back.bmp', 344, 248, 130, 38);
     };
-    const drawMenuTile = (idx: number, title: string, value?: string, active = false) => {
+    const drawMenuTile = (
+      idx: number,
+      title: string,
+      value?: string,
+      active = false,
+      compact = false,
+      baseY = 84
+    ) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       const x = 14 + col * 230;
-      const y = 84 + row * 46;
+      const rowStep = compact ? 42 : 46;
+      const tileH = compact ? 34 : 38;
+      const y = baseY + row * rowStep;
       ctx.fillStyle = active ? '#114B5F' : '#0B1D2C';
       ctx.strokeStyle = active ? '#00E5FF' : '#1F4B6E';
-      ctx.fillRect(x, y, 220, 38);
-      ctx.strokeRect(x, y, 220, 38);
+      ctx.fillRect(x, y, 220, tileH);
+      ctx.strokeRect(x, y, 220, tileH);
       const raw = value ? `${title}: ${value}` : title;
-      drawFirmwareText(ctx, x + 8, y + 11, raw.slice(0, 17), '#FFFFFF', 14);
+      drawFirmwareText(ctx, x + 8, y + (compact ? 9 : 11), raw.slice(0, 17), '#FFFFFF', 14);
     };
     const getReportLines = (raw: string, maxChars = 31, maxRows = 4): string[] => {
       const cleaned = raw.trim();
@@ -2362,12 +2407,161 @@ export const TftScreen: React.FC<TftScreenProps> = ({
 
     if (currentScreen === 'settings') {
       drawFirmwareText(ctx, 16, 52, 'SETTINGS', '#00E5FF', 18);
-      drawMenuTile(0, 'COMMUNICATION');
-      drawMenuTile(1, 'SCREEN INFO');
-      drawMenuTile(2, 'TOUCH CALIBRATION');
-      drawMenuTile(3, 'MEMORY/FLASH INFO');
-      drawMenuTile(4, 'ADVANCED SETUP');
-      drawExitBtn(359, 247);
+      drawMenuTile(0, 'SCREEN INFO', undefined, false, true);
+      drawMenuTile(1, 'MEMORY/FLASH INFO', undefined, false, true);
+      drawMenuTile(2, 'COMMUNICATION', undefined, false, true);
+      drawMenuTile(3, 'TOUCH CALIBRATION', undefined, false, true);
+      drawMenuTile(4, 'CABIN LIGHT', `P${firmwareSettings.cabinLightRelay}`, false, true);
+      if (snapshot.tftBoard === 'mks') {
+        drawMenuTile(
+          5,
+          'WIFI MODULE',
+          snapshot.wifi.modulePresent ? 'OK' : snapshot.wifi.firmwareUnknown ? 'FW?' : 'NO',
+          snapshot.wifi.modulePresent,
+          true
+        );
+        drawMenuTile(6, 'ADVANCED SETUP', undefined, false, true);
+      } else {
+        drawMenuTile(5, 'ADVANCED SETUP', undefined, false, true);
+      }
+      drawSettingsBackBtn();
+    } else if (currentScreen === 'cabinLight') {
+      drawFirmwareText(ctx, 16, 52, 'CABIN LIGHT OUTPUT', '#00E5FF', 18);
+      for (let r = 0; r < 4; r++) {
+        const active = firmwareSettings.cabinLightRelay === r;
+        drawMenuTile(r, `RELAY P${r}`, active ? 'ON' : undefined, active, true);
+      }
+      drawFirmwareText(
+        ctx,
+        16,
+        186,
+        `Active G-Code: M64 P${firmwareSettings.cabinLightRelay} (ON) / M65 P${firmwareSettings.cabinLightRelay} (OFF)`,
+        '#CBD5E1',
+        14
+      );
+      drawFirmwareText(ctx, 16, 212, 'Saved across MAIN 1 & MAIN 2 relay toggles', '#94A3B8', 13);
+      drawSettingsBackBtn();
+    } else if (currentScreen === 'wifiModule') {
+      if (wifiConfirm !== 'none') {
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, LCD_WIDTH, LCD_HEIGHT);
+        drawFirmwareText(
+          ctx,
+          52,
+          75,
+          wifiConfirm === 'dump' ? 'CONFIRM FLASH DUMP' : 'CONFIRM FLASH UPLOAD',
+          '#00E5FF',
+          18
+        );
+        drawFirmwareText(
+          ctx,
+          52,
+          112,
+          wifiConfirm === 'dump'
+            ? 'Reads 4MB ESP8266 flash to SD:/'
+            : 'Flashes ESP-Link image to ESP8266',
+          '#FFFFFF',
+          15
+        );
+        drawFirmwareText(
+          ctx,
+          52,
+          136,
+          wifiConfirm === 'dump'
+            ? 'Target file: WIFI_FLASH_DUMP.BIN'
+            : 'Overwrites current module firmware!',
+          wifiConfirm === 'dump' ? '#CBD5E1' : '#FBBF24',
+          14
+        );
+        ctx.fillStyle = '#0B1D2C';
+        ctx.strokeStyle = '#1F4B6E';
+        ctx.fillRect(45, 190, 175, 60);
+        ctx.strokeRect(45, 190, 175, 60);
+        drawFirmwareText(ctx, 114, 212, 'NO', '#FFFFFF', 16);
+        ctx.fillStyle = '#0B1D2C';
+        ctx.fillRect(260, 190, 175, 60);
+        ctx.strokeRect(260, 190, 175, 60);
+        drawFirmwareText(
+          ctx,
+          324,
+          212,
+          'YES',
+          wifiConfirm === 'dump' ? '#4ADE80' : '#F87171',
+          16
+        );
+      } else if (!snapshot.wifi.detectionComplete) {
+        drawFirmwareText(ctx, 16, 52, 'WIFI MODULE DETECTION', '#00E5FF', 17);
+        drawFirmwareText(ctx, 16, 108, 'WAIT... Probing USART1 ESP8266', '#FBBF24', 15);
+        drawSettingsBackBtn();
+      } else if (snapshot.wifi.hardware === 'none') {
+        drawFirmwareText(ctx, 16, 52, 'WIFI MODULE NOT DETECTED', '#F87171', 17);
+        drawFirmwareText(ctx, 16, 94, 'No response on MKS USART1 WiFi header.', '#CBD5E1', 14);
+        drawFirmwareText(ctx, 16, 120, 'Enable ESP-Link in Controller Bench to test.', '#94A3B8', 13);
+        drawSettingsBackBtn();
+      } else {
+        drawFirmwareText(
+          ctx,
+          16,
+          52,
+          snapshot.wifi.modulePresent
+            ? 'WIFI MODULE (ESP8266) MAINTENANCE'
+            : 'ESP8266 DETECTED · FW UNKNOWN',
+          '#00E5FF',
+          16
+        );
+        if (snapshot.wifi.modulePresent) {
+          drawFirmwareText(
+            ctx,
+            16,
+            80,
+            `STA: ${snapshot.wifi.staSsid} (${snapshot.wifi.staIp}:23)`,
+            '#4ADE80',
+            13
+          );
+          drawFirmwareText(
+            ctx,
+            16,
+            101,
+            `AP : ${snapshot.wifi.apSsid} (${snapshot.wifi.apIp})`,
+            '#4ADE80',
+            13
+          );
+          drawFirmwareText(
+            ctx,
+            16,
+            121,
+            snapshot.wifi.bridgeActive
+              ? 'UART Bridge: ACTIVE (USART1 <-> USART3)'
+              : 'UART Bridge: ISOLATED (Active only in BRIDGE)',
+            snapshot.wifi.bridgeActive ? '#4ADE80' : '#CBD5E1',
+            12
+          );
+        } else {
+          drawFirmwareText(ctx, 16, 82, 'Bootloader sync OK · ESP-Link not found', '#FBBF24', 13);
+          drawFirmwareText(ctx, 16, 106, 'Use UPLOAD FLASH or DUMP FLASH below.', '#CBD5E1', 13);
+        }
+
+        drawMenuTile(0, 'RESET MODULE', undefined, false, false, 142);
+        drawMenuTile(1, 'TEST (NEED SD)', undefined, false, false, 142);
+        drawMenuTile(2, 'DUMP FLASH', undefined, false, false, 142);
+        drawMenuTile(3, 'UPLOAD FLASH', undefined, false, false, 142);
+        drawSettingsBackBtn();
+
+        if (wifiPopup && tickNow < wifiPopup.expiresAt) {
+          ctx.save();
+          ctx.fillStyle = wifiPopup.ok ? '#092418' : '#3B280D';
+          ctx.strokeStyle = wifiPopup.ok ? '#4ADE80' : '#FBBF24';
+          ctx.lineWidth = 2;
+          ctx.fillRect(60, 114, 360, 62);
+          ctx.strokeRect(60, 114, 360, 62);
+          ctx.fillStyle = wifiPopup.ok ? '#4ADE80' : '#FFE000';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = 'bold 13px "JetBrains Mono", ui-monospace, monospace';
+          ctx.fillText(wifiPopup.message, 240, 145);
+          ctx.restore();
+        }
+      }
     } else if (currentScreen === 'communication') {
       drawFirmwareText(ctx, 16, 52, `COMMUNICATION (UART / ${snapshot.controllerFlavor.toUpperCase()})`, '#00E5FF', 16);
       drawFirmwareText(ctx, 16, 86, 'Baud Rate: 115200 bps (8N1)', '#FFFFFF', 15);
@@ -2380,24 +2574,33 @@ export const TftScreen: React.FC<TftScreenProps> = ({
     } else if (currentScreen === 'info') {
       const c22 = snapshot.bootCache.param22 ?? snapshot.axisSettings.homingMask22;
       const c44 = snapshot.bootCache.param44 ?? snapshot.axisSettings.homeCycle44;
+      const boardName = snapshot.tftBoard === 'mks' ? 'MKS TFT35 v1.0' : 'BIQU TFT35 v1.2';
+      const wifiSummary =
+        snapshot.tftBoard !== 'mks'
+          ? 'N/A'
+          : snapshot.wifi.modulePresent
+            ? `ESP-Link (${snapshot.wifi.staIp})`
+            : snapshot.wifi.firmwareUnknown
+              ? 'ESP8266 Unknown FW'
+              : 'Not Installed';
       drawFirmwareText(ctx, 16, 52, 'FIRMWARE & MACHINE INFO', '#00E5FF', 17);
-      drawFirmwareText(ctx, 16, 80, 'Boards: BIQU TFT35 v1.2 / MKS TFT35 v1.0', '#FFFFFF', 13);
-      drawFirmwareText(ctx, 16, 102, 'Repo: github.com/ennio64/K40_Laser_Simulator', '#38BDF8', 13);
-      drawFirmwareText(ctx, 16, 124, `Bed: X=${Math.round(snapshot.axisSettings.maxTravelX)} Y=${Math.round(snapshot.axisSettings.maxTravelY)} Z=${Math.round(snapshot.axisSettings.maxTravelZ)} mm`, '#CBD5E1', 14);
-      drawFirmwareText(ctx, 16, 146, `Feed: X=${Math.round(snapshot.axisSettings.maxFeedX)} Y=${Math.round(snapshot.axisSettings.maxFeedY)} Z=${Math.round(snapshot.axisSettings.maxFeedZ)} mm/min`, '#CBD5E1', 14);
-      drawFirmwareText(ctx, 16, 168, `Laser Max S:${Math.round(snapshot.axisSettings.laserMaxS)} ($32=${snapshot.axisSettings.laserMode ? 1 : 0})`, '#CBD5E1', 14);
+      drawFirmwareText(ctx, 16, 78, `Display: ${boardName} · WiFi: ${wifiSummary}`, '#38BDF8', 12);
+      drawFirmwareText(ctx, 16, 98, 'Releases (BIQU v1.2 & MKS v1.0):', '#94A3B8', 12);
+      drawFirmwareText(ctx, 16, 116, 'github.com/ennio64/K40_Laser_Simulator/releases', '#38BDF8', 11);
+      drawFirmwareText(ctx, 16, 138, `Bed: X=${Math.round(snapshot.axisSettings.maxTravelX)} Y=${Math.round(snapshot.axisSettings.maxTravelY)} Z=${Math.round(snapshot.axisSettings.maxTravelZ)} mm`, '#CBD5E1', 14);
+      drawFirmwareText(ctx, 16, 160, `Feed: X=${Math.round(snapshot.axisSettings.maxFeedX)} Y=${Math.round(snapshot.axisSettings.maxFeedY)} Z=${Math.round(snapshot.axisSettings.maxFeedZ)} mm/min`, '#CBD5E1', 14);
+      drawFirmwareText(ctx, 16, 182, `Laser Max S:${Math.round(snapshot.axisSettings.laserMaxS)} ($32=${snapshot.axisSettings.laserMode ? 1 : 0})`, '#CBD5E1', 14);
       drawFirmwareText(
         ctx,
         16,
-        190,
+        204,
         snapshot.controllerFlavor === 'grblHAL'
           ? `Controller FW: grblHAL 1.1f.20250101 ($22=${c22} $44=${c44})`
           : 'Controller FW: FluidNC v4.1.1',
         '#CBD5E1',
         14
       );
-      drawFirmwareText(ctx, 16, 212, 'Compat: grblHAL / FluidNC ONLY', '#FBBF24', 13);
-      drawFirmwareText(ctx, 16, 232, 'Classic Grbl: NOT guaranteed', '#F87171', 13);
+      drawFirmwareText(ctx, 16, 226, 'Compat: grblHAL / FluidNC (Classic Grbl: Not guaranteed)', '#FBBF24', 12);
       drawFirmwareText(ctx, 16, 258, 'Credits: ENNIO SESANA 2026', '#00E5FF', 14);
       drawSettingsBackBtn();
     } else if (currentScreen === 'memoryInfo') {
@@ -2500,7 +2703,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         drawFirmwareText(ctx, 130, 155, `TAP TARGET ${calibStep + 1} / 4`, '#FFFFFF', 17);
       } else {
         drawFirmwareText(ctx, 110, 145, 'CALIBRATION COMPLETE', '#4ADE80', 18);
-        drawExitBtn(359, 247);
+        drawExitBtn(344, 249);
       }
     }
   }, [
@@ -2546,6 +2749,8 @@ export const TftScreen: React.FC<TftScreenProps> = ({
     calibStep,
     focusResetConfirm,
     mainWarningPopup,
+    wifiConfirm,
+    wifiPopup,
     framePendingInfo,
     tickNow,
     sdStore,
@@ -2688,6 +2893,12 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         { x0: 4, y0: 48, x1: 198, y1: 154, id: 8 }, // MPos/WPos
         { x0: 202, y0: 49, x1: 476, y1: 154, id: 9 }, // LOGO SWAP
       ];
+      const bridgeAvailable =
+        snapshot.tftBoard === 'mks' &&
+        snapshot.wifi.detectionComplete &&
+        snapshot.wifi.modulePresent;
+      const relay = firmwareSettings.cabinLightRelay;
+
       const key = hitTest(rects, x, y);
       if (key === 9) setMain2Active((v) => !v);
       else if (key === 8) setMainShowWPos((v) => !v);
@@ -2704,14 +2915,19 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           } else {
             onPushScreen('home');
           }
-        }
-        else if (key === 1) onPushScreen('move');
+        } else if (key === 1) onPushScreen('move');
         else if (key === 2) onPushScreen('origin');
-        else if (key === 3) grblEngine.sendCommand(snapshot.cabinLight ? 'M65 P0' : 'M64 P0');
-        else if (key === 4) onPushScreen('focus');
+        else if (key === 3) {
+          if (bridgeAvailable) {
+            grblEngine.enterBridgeMode();
+            onPushScreen('bridge');
+          } else {
+            grblEngine.sendCommand(snapshot.cabinLight ? `M65 P${relay}` : `M64 P${relay}`);
+          }
+        } else if (key === 4) onPushScreen('focus');
         else if (key === 5) onPushScreen('laser');
       } else {
-        if (key === 0) grblEngine.sendCommand(snapshot.cabinLight ? 'M65 P0' : 'M64 P0');
+        if (key === 0) grblEngine.sendCommand(snapshot.cabinLight ? `M65 P${relay}` : `M64 P${relay}`);
         else if (key === 1) onPushScreen('air');
         else if (key === 2) {
           if (!snapshot.axisSettings.laserMode) {
@@ -2737,6 +2953,35 @@ export const TftScreen: React.FC<TftScreenProps> = ({
       return;
     }
 
+    if (currentScreen === 'bridge') {
+      const key = hitTest(
+        [
+          { x0: 4, y0: 48, x1: 198, y1: 154, id: 0 }, // MPos/WPos
+          { x0: 270, y0: 74, x1: 414, y1: 218, id: 1 }, // E-STOP
+          { x0: 15, y0: 248, x1: 145, y1: 286, id: 2 }, // UNLOCK
+          { x0: 175, y0: 248, x1: 305, y1: 286, id: 3 }, // HOLD / CYCLE START
+          { x0: 335, y0: 248, x1: 465, y1: 286, id: 4 }, // EXIT
+        ],
+        x,
+        y
+      );
+      if (key === 0) {
+        setMainShowWPos((v) => !v);
+      } else if (key === 1) {
+        grblEngine.sendRealtimeByte(0x18);
+      } else if (key === 2) {
+        if (!snapshot.connected || snapshot.state === 'Alarm') {
+          grblEngine.sendCommand('$X');
+        }
+      } else if (key === 3) {
+        if (snapshot.state === 'Hold') grblEngine.sendRealtimeByte(0x7e);
+        else grblEngine.sendRealtimeByte(0x21);
+      } else if (key === 4) {
+        triggerExitPop();
+      }
+      return;
+    }
+
     // Header Setup click (shared across sub-screens except settings tree)
     const headerSetupHit = x >= 390 && x <= 478 && y >= 0 && y <= 44;
 
@@ -2750,7 +2995,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           { x0: 347, y0: 49, x1: 475, y1: 124, id: 1 },
           ...(showHomeXY ? [{ x0: 214, y0: 136, x1: 342, y1: 212, id: 2 }] : []),
           { x0: 347, y0: 136, x1: 475, y1: 212, id: 3 },
-          { x0: 359, y0: 247, x1: 474, y1: 285, id: 4 },
+          { x0: 344, y0: 249, x1: 473, y1: 286, id: 4 },
         ],
         x,
         y
@@ -2772,7 +3017,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           { x0: 382, y0: 95, x1: 470, y1: 132, id: 1 },
           { x0: 382, y0: 137, x1: 470, y1: 175, id: 2 },
           { x0: 354, y0: 184, x1: 471, y1: 221, id: 3 },
-          { x0: 361, y0: 246, x1: 476, y1: 284, id: 4 },
+          { x0: 344, y0: 249, x1: 473, y1: 286, id: 4 },
           { x0: 4, y0: 48, x1: 198, y1: 154, id: 5 },
         ],
         x,
@@ -2805,7 +3050,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           { x0: 347, y0: 49, x1: 475, y1: 124, id: 1 },
           { x0: 214, y0: 136, x1: 342, y1: 212, id: 2 },
           { x0: 347, y0: 136, x1: 475, y1: 212, id: 3 },
-          { x0: 359, y0: 247, x1: 474, y1: 285, id: 4 },
+          { x0: 344, y0: 249, x1: 473, y1: 286, id: 4 },
         ],
         x,
         y
@@ -2825,7 +3070,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           { x0: 10, y0: 109, x1: 154, y1: 212, id: 0 },
           { x0: 161, y0: 107, x1: 320, y1: 214, id: 1 },
           { x0: 325, y0: 109, x1: 470, y1: 212, id: 2 },
-          { x0: 359, y0: 247, x1: 474, y1: 285, id: 3 },
+          { x0: 344, y0: 249, x1: 473, y1: 286, id: 3 },
         ],
         x,
         y
@@ -2863,7 +3108,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           { x0: 248, y0: 88, x1: 322, y1: 134, id: 3 },
           { x0: 321, y0: 88, x1: 395, y1: 134, id: 4 },
           { x0: 394, y0: 88, x1: 468, y1: 134, id: 5 },
-          { x0: 360, y0: 248, x1: 475, y1: 286, id: 6 },
+          { x0: 344, y0: 249, x1: 473, y1: 286, id: 6 },
         ],
         x,
         y
@@ -2884,7 +3129,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           { x0: 12, y0: 186, x1: 172, y1: 224, id: 3 },
           { x0: 180, y0: 186, x1: 320, y1: 224, id: 4 },
           { x0: 327, y0: 186, x1: 468, y1: 224, id: 5 },
-          { x0: 364, y0: 249, x1: 478, y1: 287, id: 6 },
+          { x0: 344, y0: 249, x1: 473, y1: 286, id: 6 },
         ],
         x,
         y
@@ -3082,7 +3327,7 @@ export const TftScreen: React.FC<TftScreenProps> = ({
           { x0: 359, y0: 180, x1: 474, y1: 214, id: 1 }, // CUT/ENGRAVE
           { x0: 359, y0: 76, x1: 474, y1: 110, id: 2 }, // FRAME / FRAMING...
           { x0: 359, y0: 128, x1: 474, y1: 162, id: 3 }, // START JOB
-          { x0: 359, y0: 251, x1: 474, y1: 289, id: 4 }, // EXIT
+          { x0: 344, y0: 249, x1: 473, y1: 286, id: 4 }, // EXIT 130x38
         ],
         x,
         y
@@ -3464,16 +3709,45 @@ export const TftScreen: React.FC<TftScreenProps> = ({
     }
 
     // SETTINGS SCREENS
-    const tileHit = () => {
-      for (let idx = 0; idx < 6; idx++) {
+    const tileHit = (compact = false, baseY = 84, count = 8) => {
+      const rowStep = compact ? 42 : 46;
+      const tileH = compact ? 34 : 38;
+      for (let idx = 0; idx < count; idx++) {
         const col = idx % 2;
         const row = Math.floor(idx / 2);
         const tx = 14 + col * 230;
-        const ty = 84 + row * 46;
-        if (x >= tx && x <= tx + 220 && y >= ty && y <= ty + 38) return idx;
+        const ty = baseY + row * rowStep;
+        if (x >= tx && x <= tx + 220 && y >= ty && y <= ty + tileH) return idx;
       }
       return -1;
     };
+
+    if (currentScreen === 'wifiModule' && wifiConfirm !== 'none') {
+      if (x >= 45 && x <= 220 && y >= 190 && y <= 250) {
+        setWifiConfirm('none');
+      } else if (x >= 260 && x <= 435 && y >= 190 && y <= 250) {
+        if (wifiConfirm === 'dump') {
+          sdStore.saveFile(
+            'SD:/WIFI_FLASH_DUMP.BIN',
+            `# Simulated ESP8266 4MB Flash Dump (${new Date().toISOString()})\n# STA: ${snapshot.wifi.staSsid} (${snapshot.wifi.staIp})\n# AP: ${snapshot.wifi.apSsid} (${snapshot.wifi.apIp})\n`
+          );
+          setWifiPopup({
+            message: 'DUMP COMPLETED -> SD:/WIFI_FLASH_DUMP.BIN',
+            ok: true,
+            expiresAt: Date.now() + 2600,
+          });
+        } else {
+          grblEngine.setWifiModuleHardware('esp-link');
+          setWifiPopup({
+            message: 'UPLOAD OK · ESP-LINK READY',
+            ok: true,
+            expiresAt: Date.now() + 2600,
+          });
+        }
+        setWifiConfirm('none');
+      }
+      return;
+    }
 
     if (currentScreen === 'advancedSetup' && focusResetConfirm !== 'none') {
       if (focusResetConfirm === 'confirm') {
@@ -3498,9 +3772,12 @@ export const TftScreen: React.FC<TftScreenProps> = ({
     }
 
     const isSettingsBackScreen =
+      currentScreen === 'settings' ||
       currentScreen === 'communication' ||
       currentScreen === 'info' ||
       currentScreen === 'memoryInfo' ||
+      currentScreen === 'cabinLight' ||
+      currentScreen === 'wifiModule' ||
       currentScreen === 'advancedSetup' ||
       currentScreen === 'jogDirections' ||
       currentScreen === 'xyzDiagnostics';
@@ -3510,22 +3787,63 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         triggerExitPop();
         return;
       }
-    } else if (x >= 359 && x <= 474 && y >= 247 && y <= 285 && currentScreen !== 'touchCalibration') {
+    } else if (x >= 344 && x <= 473 && y >= 249 && y <= 286 && currentScreen !== 'touchCalibration') {
       triggerExitPop();
       return;
     }
 
     if (currentScreen === 'settings') {
-      const idx = tileHit();
-      if (idx === 0) onPushScreen('communication');
-      else if (idx === 1) onPushScreen('info');
-      else if (idx === 2) {
+      const idx = tileHit(true, 84, snapshot.tftBoard === 'mks' ? 7 : 6);
+      if (idx === 0) onPushScreen('info');
+      else if (idx === 1) onPushScreen('memoryInfo');
+      else if (idx === 2) onPushScreen('communication');
+      else if (idx === 3) {
         setCalibStep(0);
         onPushScreen('touchCalibration');
-      } else if (idx === 3) onPushScreen('memoryInfo');
-      else if (idx === 4) onPushScreen('advancedSetup');
+      } else if (idx === 4) onPushScreen('cabinLight');
+      else if (snapshot.tftBoard === 'mks') {
+        if (idx === 5) {
+          setWifiConfirm('none');
+          setWifiPopup(null);
+          onPushScreen('wifiModule');
+        } else if (idx === 6) onPushScreen('advancedSetup');
+      } else if (idx === 5) {
+        onPushScreen('advancedSetup');
+      }
+    } else if (currentScreen === 'cabinLight') {
+      const idx = tileHit(true, 84, 4);
+      if (idx >= 0 && idx <= 3) {
+        onUpdateFirmwareSettings({
+          ...firmwareSettings,
+          cabinLightRelay: idx as 0 | 1 | 2 | 3,
+        });
+      }
+    } else if (currentScreen === 'wifiModule') {
+      if (snapshot.wifi.detectionComplete && snapshot.wifi.hardware !== 'none') {
+        const idx = tileHit(false, 142, 4);
+        if (idx === 0) {
+          grblEngine.resetWifiModule();
+          setWifiPopup({
+            message: 'RESET SENT (RTS/CH_PD)',
+            ok: true,
+            expiresAt: Date.now() + 2200,
+          });
+        } else if (idx === 1) {
+          setWifiPopup({
+            message: snapshot.wifi.modulePresent
+              ? 'READ 4KB OK · ESP-LINK VERIFIED'
+              : 'RAM STUB SYNC OK · FW UNKNOWN',
+            ok: snapshot.wifi.modulePresent,
+            expiresAt: Date.now() + 2400,
+          });
+        } else if (idx === 2) {
+          setWifiConfirm('dump');
+        } else if (idx === 3) {
+          setWifiConfirm('upload');
+        }
+      }
     } else if (currentScreen === 'advancedSetup') {
-      const idx = tileHit();
+      const idx = tileHit(false, 84, 6);
       if (idx === 0) onPushScreen('jogDirections');
       else if (idx === 1) onPushScreen('xyzDiagnostics');
       else if (idx === 2) {
@@ -3547,14 +3865,14 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         });
       }
     } else if (currentScreen === 'jogDirections') {
-      const idx = tileHit();
+      const idx = tileHit(false, 84, 3);
       if (idx === 0) onUpdateFirmwareSettings({ ...firmwareSettings, jogXPositive: !firmwareSettings.jogXPositive });
       else if (idx === 1) onUpdateFirmwareSettings({ ...firmwareSettings, jogYPositive: !firmwareSettings.jogYPositive });
       else if (idx === 2) onUpdateFirmwareSettings({ ...firmwareSettings, jogZPositive: !firmwareSettings.jogZPositive });
     } else if (currentScreen === 'touchCalibration') {
       if (calibStep < 4) {
         setCalibStep((s) => s + 1);
-      } else if (x >= 359 && x <= 474 && y >= 247 && y <= 285) {
+      } else if (x >= 344 && x <= 473 && y >= 249 && y <= 286) {
         triggerExitPop();
       }
     }
@@ -3573,11 +3891,16 @@ export const TftScreen: React.FC<TftScreenProps> = ({
         <div className="mb-2 flex items-center justify-between px-2 text-[11px] font-mono tracking-wider text-slate-400">
           <span className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-            K40 LASER HMI (480×320)
+            K40 LASER HMI · {snapshot.tftBoard === 'mks' ? 'MKS TFT35 v1.0' : 'BIQU TFT35 v1.2'} (480×320)
           </span>
           <button
             type="button"
-            onClick={onResetToMain}
+            onClick={() => {
+              if (snapshot.wifi.bridgeActive) {
+                grblEngine.exitBridgeMode('Home Screen Button');
+              }
+              onResetToMain();
+            }}
             className="rounded border border-slate-700 bg-slate-800/90 px-2 py-0.5 text-[10px] text-slate-300 hover:border-cyan-500 hover:text-cyan-300 transition-colors cursor-pointer"
           >
             HOME SCREEN
@@ -3615,6 +3938,11 @@ export const TftScreen: React.FC<TftScreenProps> = ({
               onClick={() => {
                 setMainWarningPopup('none');
                 setFramePendingInfo(false);
+                setWifiConfirm('none');
+                setWifiPopup(null);
+                if (snapshot.wifi.bridgeActive) {
+                  grblEngine.exitBridgeMode('Hardware Reset (HW RST)');
+                }
                 grblEngine.sendRealtimeByte(0x18);
                 grblEngine.sendCommand('$X');
                 grblEngine.startBootSequence('Hardware Reset (HW RST)');

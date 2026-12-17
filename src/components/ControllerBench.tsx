@@ -14,6 +14,7 @@ import {
   Send,
   Terminal,
   Upload,
+  Wifi,
   Wind,
 } from 'lucide-react';
 import { grblEngine } from '../firmware/grblEngine';
@@ -41,6 +42,7 @@ export const ControllerBench: React.FC<ControllerBenchProps> = ({
   const logEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [cmdInput, setCmdInput] = useState('');
+  const [wifiCmdInput, setWifiCmdInput] = useState('');
   const [doorOpen, setDoorOpen] = useState(false);
 
   // Sync door toggle with engine state
@@ -214,6 +216,13 @@ export const ControllerBench: React.FC<ControllerBenchProps> = ({
     setCmdInput('');
   };
 
+  const handleSendWifiTcp = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wifiCmdInput.trim()) return;
+    grblEngine.sendWifiTcpCommand(wifiCmdInput.trim());
+    setWifiCmdInput('');
+  };
+
   return (
     <div className="flex flex-col gap-4 w-full max-w-[540px]">
       {/* Virtual K40 Laser Bed + Telemetry Card */}
@@ -370,6 +379,122 @@ export const ControllerBench: React.FC<ControllerBenchProps> = ({
               snapshot.bootCache.param46 !== snapshot.axisSettings.homeCycle46);
           return (
             <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/75 p-2.5 text-xs space-y-2">
+              {/* TFT Display Hardware & Optional ESP8266 WiFi Module */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-slate-200">TFT Board:</span>
+                  {(
+                    [
+                      { id: 'mks', label: 'MKS TFT35 v1.0' },
+                      { id: 'biqu', label: 'BIQU TFT35 v1.2' },
+                    ] as const
+                  ).map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => grblEngine.setTftBoard(b.id)}
+                      className={`rounded px-2 py-0.5 font-mono text-[11px] border cursor-pointer transition-colors ${
+                        snapshot.tftBoard === b.id
+                          ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200 font-semibold'
+                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
+
+                {snapshot.tftBoard === 'mks' ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Wifi className="h-3.5 w-3.5 text-cyan-400" />
+                    <span className="text-slate-400">WiFi:</span>
+                    {(
+                      [
+                        { id: 'esp-link', label: 'ESP-Link' },
+                        { id: 'unknown', label: 'Unknown FW' },
+                        { id: 'none', label: 'None' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => grblEngine.setWifiModuleHardware(opt.id)}
+                        className={`rounded px-2 py-0.5 font-mono text-[11px] border cursor-pointer transition-colors ${
+                          snapshot.wifi.hardware === opt.id
+                            ? opt.id === 'esp-link'
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 font-semibold'
+                              : opt.id === 'unknown'
+                                ? 'border-amber-400/60 bg-amber-500/20 text-amber-200 font-semibold'
+                                : 'border-slate-500 bg-slate-800 text-slate-200 font-semibold'
+                            : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-slate-500">WiFi Bridge: MKS v1.0 only</span>
+                )}
+              </div>
+
+              {snapshot.tftBoard === 'mks' && snapshot.wifi.hardware !== 'none' && (
+                <div className="rounded-md border border-slate-800 bg-slate-900/70 p-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center gap-2 font-mono">
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-semibold border ${
+                          snapshot.wifi.bridgeActive
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                            : 'border-slate-700 bg-slate-950 text-slate-400'
+                        }`}
+                      >
+                        {snapshot.wifi.bridgeActive
+                          ? 'BRIDGE ARMED (USART1 <-> USART3)'
+                          : 'UART ISOLATED (Outside BRIDGE)'}
+                      </span>
+                      {snapshot.wifi.modulePresent && (
+                        <span className="text-slate-400">
+                          {snapshot.wifi.staIp}:23
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono text-[10px] text-slate-400">
+                      RX:{snapshot.wifi.rxPackets} · TX:{snapshot.wifi.txPackets} · Drop:{snapshot.wifi.discardedPackets}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-mono text-slate-400">WiFi TCP:23 →</span>
+                    {['?', '$I', 'G0 X40 Y40'].map((cmd) => (
+                      <button
+                        key={cmd}
+                        type="button"
+                        onClick={() => grblEngine.sendWifiTcpCommand(cmd)}
+                        className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-cyan-300 hover:border-cyan-500/60 cursor-pointer"
+                        title="Simulate LightBurn / telnet packet arriving on ESP8266 port 23"
+                      >
+                        {cmd}
+                      </button>
+                    ))}
+                    <form onSubmit={handleSendWifiTcp} className="flex flex-1 min-w-[140px] gap-1">
+                      <input
+                        type="text"
+                        value={wifiCmdInput}
+                        onChange={(e) => setWifiCmdInput(e.target.value)}
+                        placeholder="TCP:23 packet..."
+                        className="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-slate-200 placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer"
+                      >
+                        Inject
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Cpu className="h-3.5 w-3.5 text-cyan-400" />

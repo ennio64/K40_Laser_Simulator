@@ -2,7 +2,7 @@
 
 Interactive web emulator and integrated English operator manual for the K40 Laser touchscreen firmware, running original BMP assets on a pixel-accurate 480×320 virtual TFT display paired with a virtual **grblHAL / FluidNC** controller bench.
 
-> **Firmware Availability**: Firmware builds are available for both **BIQU TFT35 v1.2** and **MKS TFT35 v1.0**, and can be downloaded from [https://github.com/ennio64/K40_Laser_Simulator](https://github.com/ennio64/K40_Laser_Simulator).
+> **Firmware Sources**: Firmware builds and sources for **BIQU TFT35 v1.2** & **MKS TFT35 v1.0** are available on [K40_Laser_Simulator Releases](https://github.com/ennio64/K40_Laser_Simulator/releases).
 > **Controller Compatibility**: Compatible with **grblHAL** and **FluidNC**. Operation with **classic Grbl** (e.g. Grbl 0.9 / 1.1h) is **not guaranteed**.
 
 ## Features
@@ -12,6 +12,7 @@ Interactive web emulator and integrated English operator manual for the K40 Lase
 - **JOB Scene (`Job.c`)**: Complete 4-stage SD job pipeline (`JOB FILE BROWSER` → `G-CODE PREVIEW` with toolpath bounds → `JOB IN PROGRESS` monitor with `PAUSE`/`RESUME` & `ABORT` confirmation → `JOB RESULT`) with built-in Cut (`M3`), Engrave (`M4`), and hybrid examples. Upload custom `.nc`/`.gcode` files from the Controller Bench.
 - **Material Test & Parameters (`MaterialTest.c` / `MaterialParameters.c`)**: Interactive 3×3 / 5×5 / 7×7 Cut (`M3`) / Engrave (`M4`) matrix with 7-segment fixed-height axis scales, vertical `SPEED` and horizontal `POWER (%)` labels (`M4`), numeric keypad (`09_P_Tastierino`), Defaults editor, boundary `FRAME` with automatic blue `INFO` completion popup, `$32=1` safety check blocking `START JOB` with an explicit warning popup before G-code preparation when `$32 != 1`, duration estimate modal, live `Material Test Monitor`, and G-code burn simulation (`M3` reserved exclusively for CUT cells and perimeter CUT).
 - **Focus, Lens Setup & Thickness (`Focus.c`)**: 3 persisted lens zero-focus profiles, Z-axis step positioning (`0.01`, `0.1`, `1.0 mm`), thickness adjustment, and `GO TO FOCUS` (`G21 G53 G1 Z... F300`).
+- **MKS TFT35 v1.0 Optional WiFi Module & UART-WiFi Bridge (`WiFi.c`)**: Probes `USART1` at boot for an optional ESP8266 running **ESP-Link** (`Installed`, `Unknown FW`, or `Not Installed`). When detected on **MKS TFT35 v1.0**, `MAIN 1` replaces Slot 4 with **BRIDGE**, opening a full-screen pass-through (`USART1 ↔ USART3` TCP:23) with live Laser % & Feed telemetry, hardware `E-STOP` (`0x18`), blinking `Alarm`/`$X` Unlock, `Hold`/`Cycle Start`, and strict UART isolation outside `BRIDGE`. Both BIQU and MKS `Settings` include **CABIN LIGHT** (`P0–P3`), while MKS adds a 7th **WIFI MODULE** tile (`RESET MODULE`, `TEST`, `DUMP FLASH`, `UPLOAD FLASH`).
 - **Jog, Origin, Air/Exhaust, Test Laser & Settings**: Step & continuous jog with `0x85` cancel on release, `G92` origin zeroing, `M7`/`M8`/`M9` coolant control, 2.0-second safety hold laser test pulse with 5.0-second cooldown, and diagnostic/debug settings.
 
 ## Local Development

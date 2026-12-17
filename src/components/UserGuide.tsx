@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   Sliders,
   Terminal,
+  Wifi,
   Wind,
   Zap,
 } from 'lucide-react';
@@ -194,9 +195,17 @@ const SEARCH_INDEX: SearchItem[] = [
     chapter: 'jobs',
     chapterLabel: 'Ch 07 · SD Jobs & Settings',
     title: 'Settings, Diagnostics & Advanced Setup',
-    keywords: 'settings setup communication flash calibration advanced jog directions force homing reset save gcode log',
-    summary: 'Inspect UART link & status stream, machine info, flash usage, axis jog polarity, Force Homing, Save Gcode/Log, or reset Focus.',
+    keywords: 'settings setup communication flash calibration advanced jog directions force homing reset save gcode log cabin light relay p0 p1 p2 p3',
+    summary: 'Inspect UART link & status stream, machine info, flash usage, Cabin Light relay P0-P3 (both BIQU & MKS), WiFi Module (MKS), and Advanced Setup.',
     screen: 'settings',
+  },
+  {
+    chapter: 'jobs',
+    chapterLabel: 'Ch 07 · SD Jobs & Settings',
+    title: 'MKS Optional WiFi Module & UART-WiFi Bridge',
+    keywords: 'mks tft35 wifi esp8266 esp-link bridge uart usart1 usart3 tcp 23 lightburn reset test dump upload flash',
+    summary: 'On MKS TFT35 v1.0, an optional ESP8266 (ESP-Link) replaces MAIN 1 Cabin Light with BRIDGE, routing TCP:23 <-> GRBL only while inside the Bridge Scene.',
+    screen: 'bridge',
   },
 ];
 
@@ -298,15 +307,14 @@ export const UserGuide: React.FC<UserGuideProps> = ({
               Explore every touchscreen menu, laser safety interlock, lens focus workflow, and controller command. Compatible with <strong className="text-slate-200">grblHAL</strong> and <strong className="text-slate-200">FluidNC</strong> (operation with <span className="text-amber-300 font-medium">classic Grbl is not guaranteed</span>).
             </p>
             <p className="mt-1.5 text-xs text-slate-300">
-              Firmware available for <strong className="text-white">BIQU TFT35 v1.2</strong> &amp;{' '}
-              <strong className="text-white">MKS TFT35 v1.0</strong> — downloadable at{' '}
+              Firmware sources (BIQU TFT35 v1.2 · MKS TFT35 v1.0):{' '}
               <a
-                href="https://github.com/ennio64/K40_Laser_Simulator"
+                href="https://github.com/ennio64/K40_Laser_Simulator/releases"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2"
+                className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2 font-semibold"
               >
-                https://github.com/ennio64/K40_Laser_Simulator
+                github.com/ennio64/K40_Laser_Simulator/releases
               </a>
             </p>
             <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-200">
@@ -469,7 +477,7 @@ export const UserGuide: React.FC<UserGuideProps> = ({
                       <tr>
                         <td className="px-3 py-2 font-semibold text-white whitespace-nowrap">MAIN 1</td>
                         <td className="px-3 py-2">
-                          <span className="text-cyan-300">Home</span>, <span className="text-cyan-300">Jog</span>, <span className="text-cyan-300">Origin</span>, <span className="text-cyan-300">Cabin Light</span>, <span className="text-cyan-300">Focus</span>, <span className="text-cyan-300">Test Laser</span>, <span className="text-rose-300">STOP</span>
+                          <span className="text-cyan-300">Home</span>, <span className="text-cyan-300">Jog</span>, <span className="text-cyan-300">Origin</span>, <span className="text-cyan-300">Bridge</span> (MKS + ESP-Link) / <span className="text-cyan-300">Cabin Light</span>, <span className="text-cyan-300">Focus</span>, <span className="text-cyan-300">Test Laser</span>, <span className="text-rose-300">STOP</span>
                         </td>
                       </tr>
                       <tr>
@@ -1008,8 +1016,35 @@ export const UserGuide: React.FC<UserGuideProps> = ({
                     Settings &amp; Advanced Setup Highlights
                   </div>
                   <p className="text-slate-400 leading-relaxed">
-                    Use <span className="text-slate-200">Communication</span> for live UART status reports, and <span className="text-slate-200">Advanced Setup</span> for <span className="text-slate-200">Jog Directions</span>, <span className="text-slate-200">XYZ Diagnostics</span>, <span className="text-cyan-300">Force Homing</span>, <span className="text-slate-200">Reset Focus Data</span>, <span className="text-slate-200">Save Gcode</span>, and <span className="text-slate-200">Save Log</span>.
+                    Both boards share <span className="text-slate-200">Screen Info</span>, <span className="text-slate-200">Memory/Flash Info</span>, <span className="text-slate-200">Communication</span>, <span className="text-slate-200">Touch Calibration</span>, <span className="text-slate-200">Cabin Light</span> (relay <code className="font-mono text-cyan-300">P0–P3</code>, <code className="font-mono">M64/M65</code>), and <span className="text-slate-200">Advanced Setup</span> (<span className="text-slate-200">Jog Directions</span>, <span className="text-slate-200">XYZ Diagnostics</span>, <span className="text-cyan-300">Force Homing</span>, <span className="text-slate-200">Reset Focus Data</span>, <span className="text-slate-200">Save Gcode</span>, <span className="text-slate-200">Save Log</span>). <span className="text-cyan-300">MKS TFT35 v1.0</span> adds a 7th tile: <span className="text-slate-200">WiFi Module</span>.
                   </p>
+                </div>
+
+                <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-semibold text-cyan-300 flex items-center gap-2">
+                      <Wifi className="h-3.5 w-3.5" />
+                      <span>MKS TFT35 v1.0 · Optional ESP8266 WiFi &amp; UART Bridge</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <OpenScreenBtn label="BRIDGE" screen="bridge" />
+                      <OpenScreenBtn label="WIFI MODULE" screen="wifiModule" />
+                    </div>
+                  </div>
+                  <ul className="space-y-1 text-slate-300 leading-relaxed">
+                    <li>
+                      <strong className="text-white">Boot Detection:</strong> At startup, MKS probes <code className="font-mono text-cyan-300">USART1</code> for an optional ESP8266 running <span className="text-emerald-300">ESP-Link</span>. When detected, <span className="text-cyan-300 font-medium">MAIN 1</span> Slot 4 shows <strong className="text-white">BRIDGE</strong> (otherwise it falls back to <span className="text-slate-200">Cabin Light</span>).
+                    </li>
+                    <li>
+                      <strong className="text-white">Strict UART Isolation:</strong> Outside the <span className="text-cyan-300">BRIDGE</span> scene, <code className="font-mono">USART1</code> WiFi traffic is discarded so LightBurn / telnet packets cannot interfere with TFT touchscreen motion.
+                    </li>
+                    <li>
+                      <strong className="text-white">Bridge Scene Controls:</strong> Streams live Laser % &amp; Feed telemetry, provides a large hardware <span className="text-rose-300 font-semibold">E-STOP (0x18)</span>, <span className="text-amber-300">Hold (!) / Cycle Start (~)</span>, blinking <span className="text-rose-300">Alarm ($X)</span> unlock, and <span className="text-slate-200">EXIT</span> (flushes and re-isolates USART1).
+                    </li>
+                    <li>
+                      <strong className="text-white">Settings → WIFI MODULE:</strong> Always reachable on MKS to view STA/AP IP, <span className="text-slate-200">RESET MODULE</span>, <span className="text-slate-200">TEST (NEED SD)</span>, <span className="text-slate-200">DUMP FLASH</span>, or <span className="text-slate-200">UPLOAD FLASH</span>.
+                    </li>
+                  </ul>
                 </div>
               </div>
 
