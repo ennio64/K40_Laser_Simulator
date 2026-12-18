@@ -2,7 +2,7 @@
 
 Interactive web emulator and integrated English operator manual for the K40 Laser touchscreen firmware, running original BMP assets on a pixel-accurate 480×320 virtual TFT display paired with a virtual **grblHAL / FluidNC** controller bench.
 
-> **Firmware Sources**: Firmware builds and sources for **BIQU TFT35 v1.2** & **MKS TFT35 v1.0** are available on [K40_Laser_Simulator Releases](https://github.com/ennio64/K40_Laser_Simulator/releases).
+> **Firmware Sources**: Precompiled firmware binaries only (source code is not released) for **BIQU TFT35 v1.2** & **MKS TFT35 v1.0** are available on [K40_Laser_Simulator Releases](https://github.com/ennio64/K40_Laser_Simulator/releases).
 > **Controller Compatibility**: Compatible with **grblHAL** and **FluidNC**. Operation with **classic Grbl** (e.g. Grbl 0.9 / 1.1h) is **not guaranteed**.
 
 ## Features
