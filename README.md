@@ -1,4 +1,4 @@
-# K40 Laser Controller Simulator
+# K40 Laser Front-end
 
 Interactive web emulator and integrated English operator manual for the K40 Laser touchscreen firmware, running original BMP assets on a pixel-accurate 480×320 virtual TFT display paired with a virtual **grblHAL / FluidNC** controller bench.
 

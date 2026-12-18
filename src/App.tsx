@@ -192,7 +192,7 @@ export function App() {
       <header className="border-b border-slate-800/80 bg-slate-900/80 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-4 py-3 sm:px-6">
           <span className="text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0">
-            K40 Laser Simulator
+            K40 Laser Front-end
           </span>
 
           <nav className="flex items-center gap-6 text-sm font-medium whitespace-nowrap shrink-0">
